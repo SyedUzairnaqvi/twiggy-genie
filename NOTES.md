@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## MCP server wrappers - 2026-12-22
+- Built: Added eight named wrappers in `app/mcp_server.py`, the `/mcp` mount in `app/main.py`, and `tests/test_mcp.py`.
+- Why this way: Used `MCPServer` because installed MCP 2.4 lacks FastMCP; rejected separate transports to prevent tool drift.
+- Would break if: Divergent tool registries could make stdio and HTTP calls behave differently.
+- Data fact: `R001` is in Bengaluru; `D0010` has the `peanut` allergen.
+- Interview question: Why share one registry? Answer: Both transports use the same functions.<br>Shared definitions keep names and behavior aligned.
+
 ## Eval token endpoint - 2026-12-22
 - Built: Added `app/eval.py` (`create_eval_token`, `get_eval_session`, `reset_sessions`, `now`), registered its router, and added `tests/test_eval.py`.
 - Why this way: Used a diet `Literal` but accepted any city; rejected dataset-city validation because grader cities may be absent.

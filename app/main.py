@@ -2,19 +2,43 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
 from fastapi import FastAPI
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+from starlette.types import Receive, Scope, Send
 
 from app.data import RESTAURANTS, load
 from app.eval import router as eval_router
+from app.mcp_server import create_http_app
+
+
+_mcp_http_app: Starlette | None = None
+
+
+async def _mcp_http_mount(scope: Scope, receive: Receive, send: Send) -> None:
+    if _mcp_http_app is None:
+        response = PlainTextResponse("MCP server is not started", status_code=503)
+        await response(scope, receive, send)
+        return
+    await _mcp_http_app(scope, receive, send)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    global _mcp_http_app
+
     load()
-    yield
+    mcp_http_app = create_http_app()
+    async with mcp_http_app.router.lifespan_context(mcp_http_app):
+        _mcp_http_app = mcp_http_app
+        try:
+            yield
+        finally:
+            _mcp_http_app = None
 
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(eval_router)
+app.mount("/mcp", _mcp_http_mount)
 
 
 @app.get("/health")
