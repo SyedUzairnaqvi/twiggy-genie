@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Order tools - 2026-12-22
+- Built: Added `app/orders.py` (`place_order`, `track_order`, `cancel_order`, `now`, `reset_orders`) and `tests/test_orders.py`.
+- Why this way: Reused cart functions and a patchable clock; rejected stored status snapshots because elapsed time changes.
+- Would break if: Removing clock-based transitions prevents tracking and cancellation rules from advancing.
+- Data fact: `D0001` has `prep_minutes` 10; `D0002` has `prep_minutes` 18.
+- Interview question: Why calculate status on read? Answer: Elapsed time determines current state.<br>A stored snapshot would become stale.
+
 ## Cart tools - 2026-12-22
 - Built: Added `app/cart.py` (`add_to_cart`, `view_cart`, `preview_order`, `reset_carts`) and `tests/test_cart.py`.
 - Why this way: Reused search filters and a UUID-keyed dict; rejected a class to keep cart operations plain functions.
