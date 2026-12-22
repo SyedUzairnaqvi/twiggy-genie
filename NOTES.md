@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## MCP search response shape - 2026-12-23
+- Built: Added single-block JSON list serialization in `app/mcp_server.py`, ID-bearing unique dish summaries in `app/tools.py`, and MCP/search regression tests.
+- Why this way: Returned a complete `CallToolResult`; rejected the default list conversion because it flattens each restaurant into separate content blocks.
+- Would break if: Returning the list directly again lets content-only clients mistake the first restaurant block for the full result.
+- Data fact: Hyderabad vegetarian search yields 19 restaurants, and `R058` has distinct dish IDs sharing dish names.
+- Interview question: Why include dish IDs in matching summaries? Answer: IDs distinguish dishes that share display names.<br>They allow stable deduplication and budget intersections.
+
 ## MCP bare path - 2026-12-22
 - Built: Added a slashless `/mcp` ASGI route in `app/main.py` and initialization coverage for both endpoint paths in `tests/test_mcp.py`.
 - Why this way: Reused the existing MCP application and mount; rejected global slash-redirect changes to avoid affecting unrelated routes.

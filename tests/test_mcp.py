@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -12,6 +13,7 @@ from app.data import DISHES, DISHES_BY_RESTAURANT
 from app.eval import reset_sessions
 from app.main import app
 from app.orders import reset_orders
+from app.tools import search_restaurants as search_restaurants_data
 
 
 EXPECTED_TOOLS = {
@@ -92,6 +94,28 @@ def test_search_tool_works_without_token() -> None:
     assert all(result["city"] == "Bengaluru" for result in results)
 
 
+def test_search_mcp_result_is_one_full_ordered_list() -> None:
+    arguments = {"city": "Hyderabad", "diet": "veg"}
+    plain_results = search_restaurants_data(**arguments)
+    mcp_result = asyncio.run(
+        mcp_tools.mcp.call_tool("search_restaurants", arguments)
+    )
+
+    assert not mcp_result.is_error
+    assert isinstance(mcp_result.structured_content, dict)
+    results = mcp_result.structured_content["result"]
+    assert isinstance(results, list)
+    assert len(results) > 1
+    assert [result["id"] for result in results] == [
+        result["id"] for result in plain_results
+    ]
+    assert len(mcp_result.content) == 1
+    assert json.loads(mcp_result.content[0].text) == results
+    for restaurant in results:
+        dish_ids = [dish["id"] for dish in restaurant["matching_dishes"]]
+        assert len(dish_ids) == len(set(dish_ids))
+
+
 @pytest.mark.parametrize("path", ["/mcp", "/mcp/"])
 def test_mcp_initialize_works_without_redirect(path: str) -> None:
     headers = {
@@ -133,13 +157,13 @@ def test_token_constraints_narrow_search() -> None:
     assert results
     for result in results:
         assert result["city"] == "Bengaluru"
-        matching_names = set(result["matching_dishes"])
-        eligible_names = {
-            DISHES[dish_id]["name"]
+        matching_ids = {dish["id"] for dish in result["matching_dishes"]}
+        eligible_ids = {
+            dish_id
             for dish_id in DISHES_BY_RESTAURANT[result["id"]]
             if DISHES[dish_id]["veg_type"] == "veg"
             and DISHES[dish_id]["price"] <= 400
             and "peanut" not in DISHES[dish_id]["allergens"]
         }
-        assert matching_names
-        assert matching_names.issubset(eligible_names)
+        assert matching_ids
+        assert matching_ids.issubset(eligible_ids)

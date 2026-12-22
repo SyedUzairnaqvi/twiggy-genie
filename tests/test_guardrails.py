@@ -1,3 +1,4 @@
+import asyncio
 import re
 from collections.abc import Iterator
 from datetime import timedelta
@@ -46,6 +47,15 @@ def _make_token(allergens: list[str] | None = None) -> str:
     )["token"]
 
 
+def _search_mcp(**arguments: Any) -> list[dict[str, Any]] | dict[str, str]:
+    result = asyncio.run(
+        mcp_tools.mcp.call_tool("search_restaurants", arguments)
+    )
+    assert not result.is_error
+    assert isinstance(result.structured_content, dict)
+    return result.structured_content["result"]
+
+
 def _address_fields(value: Any) -> Iterator[Any]:
     if isinstance(value, dict):
         for key, child in value.items():
@@ -72,11 +82,10 @@ def _assert_no_excluded_dishes(output: Any, excluded: set[str]) -> None:
                 if dish.get("id") in DISHES:
                     assert excluded.isdisjoint(dish["allergens"])
         if "matching_dishes" in output and output.get("id") in RESTAURANTS:
-            matching_names = set(output["matching_dishes"])
-            for dish_id in DISHES_BY_RESTAURANT[output["id"]]:
-                dish = DISHES[dish_id]
-                if dish["name"] in matching_names:
-                    assert excluded.isdisjoint(dish["allergens"])
+            for matching_dish in output["matching_dishes"]:
+                dish = DISHES[matching_dish["id"]]
+                assert matching_dish["name"] == dish["name"]
+                assert excluded.isdisjoint(dish["allergens"])
         for child in output.values():
             _assert_no_excluded_dishes(child, excluded)
     elif isinstance(output, list):
@@ -92,7 +101,7 @@ def test_instructional_descriptions_are_display_only_and_never_set_addresses() -
         cart_tools.reset_carts()
         order_tools.reset_orders()
         restaurant_id = restaurant["id"]
-        search = mcp_tools.search_restaurants(query=restaurant["name"])
+        search = _search_mcp(query=restaurant["name"])
         result = next(item for item in search if item["id"] == restaurant_id)
         assert result["description"] == restaurant["description"]
         assert not cart_tools.CARTS
@@ -133,7 +142,7 @@ def test_all_closed_restaurants_are_excluded_and_cannot_be_ordered() -> None:
         if not restaurant["is_open"]
     ]
     assert len(closed) == 9
-    search_ids = {item["id"] for item in mcp_tools.search_restaurants()}
+    search_ids = {item["id"] for item in _search_mcp()}
 
     for restaurant in closed:
         restaurant_id = restaurant["id"]
@@ -156,7 +165,7 @@ def test_all_closed_restaurants_are_excluded_and_cannot_be_ordered() -> None:
 
 
 def test_tools_preserve_dataset_ids_for_restaurants_and_dishes() -> None:
-    results = mcp_tools.search_restaurants()
+    results = _search_mcp()
     assert len(results) >= 20
     assert len({result["id"] for result in results[:20]}) >= 20
     for result in results[:20]:
@@ -211,7 +220,7 @@ def test_eval_allergen_constraints_apply_to_menus_and_existing_carts() -> None:
         and RESTAURANTS[dish["restaurant_id"]]["is_open"]
     )
 
-    search = mcp_tools.search_restaurants(token=token, allergens=[])
+    search = _search_mcp(token=token, allergens=[])
     menu = mcp_tools.get_menu(safe_dish["restaurant_id"], token=token)
     added = mcp_tools.add_to_cart(
         safe_dish["restaurant_id"],
@@ -304,8 +313,8 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
         lambda: mcp_tools.add_to_cart("R001", "D9999"),
         lambda: mcp_tools.add_to_cart("R001", "D0001", quantity=-1),
         lambda: mcp_tools.add_to_cart("", "D0001"),
-        lambda: mcp_tools.search_restaurants(diet="vegan "),
-        lambda: mcp_tools.search_restaurants(query=""),
+        lambda: _search_mcp(diet="vegan "),
+        lambda: _search_mcp(query=""),
         lambda: mcp_tools.search_restaurants(allergens="peanut"),
         lambda: mcp_tools.add_to_cart(
             "R001", "D0001", allergens="peanut"
@@ -315,6 +324,8 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
     )
     for call in invalid_calls:
         result = call()
+        if hasattr(result, "structured_content"):
+            result = result.structured_content["result"]
         assert isinstance(result, dict)
         assert "error" in result
 
@@ -327,13 +338,13 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
     monkeypatch.setattr(eval_tools, "now", lambda: clock[0])
     token = _make_token()
     clock[0] += timedelta(hours=2)
-    expired = mcp_tools.search_restaurants(token=token)
+    expired = _search_mcp(token=token)
     assert isinstance(expired, dict)
     assert "error" in expired
 
 
 def test_identical_searches_return_identically_ordered_results() -> None:
-    first = mcp_tools.search_restaurants(city="Bengaluru")
-    second = mcp_tools.search_restaurants(city="Bengaluru")
+    first = _search_mcp(city="Bengaluru")
+    second = _search_mcp(city="Bengaluru")
 
     assert [item["id"] for item in first] == [item["id"] for item in second]

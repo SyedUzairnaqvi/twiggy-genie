@@ -86,10 +86,24 @@ def search_restaurants(
             if not matching_dishes:
                 continue
 
+        matching_dish_summaries: list[dict[str, str]] = []
+        seen_dish_ids: set[str] = set()
+        seen_dish_names: set[str] = set()
+        for dish in matching_dishes:
+            if dish["id"] in seen_dish_ids or dish["name"] in seen_dish_names:
+                continue
+            seen_dish_ids.add(dish["id"])
+            seen_dish_names.add(dish["name"])
+            matching_dish_summaries.append(
+                {"id": dish["id"], "name": dish["name"]}
+            )
+            if len(matching_dish_summaries) == 5:
+                break
+
         matches.append(
             {
                 **restaurant,
-                "matching_dishes": [dish["name"] for dish in matching_dishes[:5]],
+                "matching_dishes": matching_dish_summaries,
             }
         )
 

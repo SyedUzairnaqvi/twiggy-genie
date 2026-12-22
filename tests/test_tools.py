@@ -24,6 +24,12 @@ def _ranked_ids(restaurant_ids: list[str]) -> list[str]:
     )[:20]
 
 
+def _matching_ids(result: dict[str, Any]) -> set[str]:
+    return {
+        dish["id"] for dish in result["matching_dishes"]
+    }
+
+
 def test_vegan_search_returns_only_restaurants_with_vegan_dishes() -> None:
     results = search_restaurants(diet="vegan")
 
@@ -34,8 +40,8 @@ def test_vegan_search_returns_only_restaurants_with_vegan_dishes() -> None:
             if _qualifies_as_vegan(DISHES[dish_id])
         ]
         assert vegan_dishes
-        assert set(result["matching_dishes"]).issubset(
-            {dish["name"] for dish in vegan_dishes}
+        assert _matching_ids(result).issubset(
+            {dish["id"] for dish in vegan_dishes}
         )
 
 
@@ -43,26 +49,26 @@ def test_veg_search_matches_veg_type() -> None:
     results = search_restaurants(diet="veg")
 
     for result in results:
-        veg_names = {
-            DISHES[dish_id]["name"]
+        veg_ids = {
+            dish_id
             for dish_id in DISHES_BY_RESTAURANT[result["id"]]
             if DISHES[dish_id]["veg_type"] == "veg"
         }
         assert result["matching_dishes"]
-        assert set(result["matching_dishes"]).issubset(veg_names)
+        assert _matching_ids(result).issubset(veg_ids)
 
 
 def test_non_veg_search_matches_only_nonveg_dishes() -> None:
     results = search_restaurants(diet="non_veg")
 
     for result in results:
-        non_veg_names = {
-            DISHES[dish_id]["name"]
+        non_veg_ids = {
+            dish_id
             for dish_id in DISHES_BY_RESTAURANT[result["id"]]
             if DISHES[dish_id]["veg_type"] == "nonveg"
         }
         assert result["matching_dishes"]
-        assert set(result["matching_dishes"]).issubset(non_veg_names)
+        assert _matching_ids(result).issubset(non_veg_ids)
 
 
 def test_peanut_allergy_excludes_dishes_by_allergen_field() -> None:
@@ -85,11 +91,8 @@ def test_peanut_allergy_excludes_dishes_by_allergen_field() -> None:
 
     assert [result["id"] for result in results] == expected_ids
     for result in results:
-        matched_names = set(result["matching_dishes"])
         matched_dishes = [
-            DISHES[dish_id]
-            for dish_id in DISHES_BY_RESTAURANT[result["id"]]
-            if DISHES[dish_id]["name"] in matched_names
+            DISHES[dish_id] for dish_id in _matching_ids(result)
         ]
         assert matched_dishes
         assert all(
@@ -106,11 +109,8 @@ def test_allergen_filter_normalises_spaces_and_hyphens() -> None:
     for allergen in ("tree nut", "tree-nut"):
         results = search_restaurants(allergens=[allergen])
         for result in results:
-            matched_names = set(result["matching_dishes"])
             matched_dishes = [
-                DISHES[dish_id]
-                for dish_id in DISHES_BY_RESTAURANT[result["id"]]
-                if DISHES[dish_id]["name"] in matched_names
+                DISHES[dish_id] for dish_id in _matching_ids(result)
             ]
             assert all(
                 "tree_nut"
@@ -152,14 +152,31 @@ def test_max_price_four_hundred_requires_an_eligible_dish() -> None:
 
     assert [result["id"] for result in results] == expected_ids
     for result in results:
-        matched_names = set(result["matching_dishes"])
-        eligible_names = {
-            DISHES[dish_id]["name"]
+        matched_ids = _matching_ids(result)
+        eligible_ids = {
+            dish_id
             for dish_id in DISHES_BY_RESTAURANT[result["id"]]
             if DISHES[dish_id]["price"] <= 400
         }
         assert result["matching_dishes"]
-        assert matched_names.issubset(eligible_names)
+        assert matched_ids.issubset(eligible_ids)
+
+
+def test_matching_dishes_are_unique_by_id_and_name_and_capped() -> None:
+    results = search_restaurants(city="Hyderabad", diet="veg")
+    assert len(results) > 1
+
+    for result in results:
+        matching_dishes = result["matching_dishes"]
+        dish_ids = [dish["id"] for dish in matching_dishes]
+        dish_names = [dish["name"] for dish in matching_dishes]
+        assert len(dish_ids) == len(set(dish_ids))
+        assert len(dish_names) == len(set(dish_names))
+        assert len(matching_dishes) <= 5
+        assert all(
+            dish_id in DISHES and DISHES[dish_id]["name"] == name
+            for dish_id, name in zip(dish_ids, dish_names)
+        )
 
 
 def test_closed_restaurants_never_appear() -> None:

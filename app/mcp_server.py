@@ -1,7 +1,9 @@
-from typing import Any
+import json
+from typing import Annotated, Any
 
 from fastapi import HTTPException
 from mcp.server.mcpserver import MCPServer
+from mcp.types import CallToolResult, TextContent
 from starlette.applications import Starlette
 
 from app import cart as cart_tools
@@ -17,6 +19,19 @@ from app.tools import (
 
 
 mcp = MCPServer(name="twiggy-genie")
+SearchResults = list[dict[str, Any]] | dict[str, str]
+
+
+def _search_tool_result(result: SearchResults) -> CallToolResult:
+    return CallToolResult(
+        content=[
+            TextContent(
+                type="text",
+                text=json.dumps(result, ensure_ascii=False),
+            )
+        ],
+        structured_content={"result": result},
+    )
 
 
 def _load_session(
@@ -124,17 +139,19 @@ def _search_with_budgets(
         other_results = [result_map.get(result["id"]) for result_map in result_maps]
         if any(other is None for other in other_results):
             continue
-        matching_dishes = set(result["matching_dishes"])
+        matching_dish_ids = {dish["id"] for dish in result["matching_dishes"]}
         for other in other_results:
-            matching_dishes.intersection_update(other["matching_dishes"])
-        if matching_dishes:
+            matching_dish_ids.intersection_update(
+                dish["id"] for dish in other["matching_dishes"]
+            )
+        if matching_dish_ids:
             intersection.append(
                 {
                     **result,
                     "matching_dishes": [
                         dish
                         for dish in result["matching_dishes"]
-                        if dish in matching_dishes
+                        if dish["id"] in matching_dish_ids
                     ],
                 }
             )
@@ -150,7 +167,7 @@ def search_restaurants(
     cuisine: str | None = None,
     query: str | None = None,
     token: str | None = None,
-) -> list[dict[str, Any]] | dict[str, str]:
+) -> Annotated[CallToolResult, SearchResults]:
     """Search open restaurants using location, diet, allergies, and budget.
 
     Args:
@@ -164,24 +181,30 @@ def search_restaurants(
     """
     session, error = _load_session(token)
     if error is not None:
-        return error
+        return _search_tool_result(error)
     if not _valid_diet(diet):
-        return {"error": f"Unsupported diet: {diet}"}
+        return _search_tool_result({"error": f"Unsupported diet: {diet}"})
     if _invalid_allergens(allergens):
-        return {"error": "Allergens must be a list of non-empty strings"}
+        return _search_tool_result(
+            {"error": "Allergens must be a list of non-empty strings"}
+        )
     if any(
         value is not None and not value.strip()
         for value in (city, cuisine, query)
     ):
-        return {"error": "Search filters must not be empty strings"}
+        return _search_tool_result(
+            {"error": "Search filters must not be empty strings"}
+        )
     if session is None:
-        return search_restaurants_data(
-            city=city,
-            diet=diet,
-            allergens=allergens,
-            max_price=max_price,
-            cuisine=cuisine,
-            query=query,
+        return _search_tool_result(
+            search_restaurants_data(
+                city=city,
+                diet=diet,
+                allergens=allergens,
+                max_price=max_price,
+                cuisine=cuisine,
+                query=query,
+            )
         )
 
     session_city = session["city"]
@@ -190,23 +213,25 @@ def search_restaurants(
         and session_city is not None
         and city.casefold() != session_city.casefold()
     ):
-        return []
+        return _search_tool_result([])
     effective_diet, has_conflicting_diets = _combined_diet(
         diet, session["diet"]
     )
     if has_conflicting_diets:
-        return []
+        return _search_tool_result([])
 
-    return _search_with_budgets(
-        {
-            "city": city or session_city,
-            "diet": effective_diet,
-            "allergens": _combined_allergens(allergens, session),
-            "cuisine": cuisine,
-            "query": query,
-        },
-        session["budget"],
-        max_price,
+    return _search_tool_result(
+        _search_with_budgets(
+            {
+                "city": city or session_city,
+                "diet": effective_diet,
+                "allergens": _combined_allergens(allergens, session),
+                "cuisine": cuisine,
+                "query": query,
+            },
+            session["budget"],
+            max_price,
+        )
     )
 
 
