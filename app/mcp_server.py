@@ -9,6 +9,8 @@ from app import orders as order_tools
 from app.data import DISHES, DISHES_BY_RESTAURANT, RESTAURANTS
 from app.eval import get_eval_session
 from app.tools import (
+    _has_allergen,
+    _matches_diet,
     _normalise_allergen,
     search_restaurants as search_restaurants_data,
 )
@@ -59,6 +61,37 @@ def _combined_allergens(
             combined.append(normalized)
             seen.add(normalized)
     return combined
+
+
+def _invalid_allergens(allergens: Any) -> bool:
+    return allergens is not None and (
+        not isinstance(allergens, list)
+        or any(
+            not isinstance(allergen, str) or not allergen.strip()
+            for allergen in allergens
+        )
+    )
+
+
+def _valid_diet(diet: str | None) -> bool:
+    return diet is None or diet.casefold() in {"veg", "vegan", "non_veg"}
+
+
+def _cart_constraint_error(
+    cart_id: str,
+    session: dict[str, Any] | None,
+) -> dict[str, str] | None:
+    cart = cart_tools.CARTS.get(cart_id)
+    if cart is None or session is None:
+        return None
+
+    for dish_id in cart["lines"]:
+        dish = DISHES[dish_id]
+        if not _matches_diet(dish, session["diet"]):
+            return {"error": f"Cart dish {dish_id} does not meet session diet"}
+        if _has_allergen(dish, session["allergens"]):
+            return {"error": f"Cart dish {dish_id} contains a session allergen"}
+    return None
 
 
 def _search_with_budgets(
@@ -132,6 +165,15 @@ def search_restaurants(
     session, error = _load_session(token)
     if error is not None:
         return error
+    if not _valid_diet(diet):
+        return {"error": f"Unsupported diet: {diet}"}
+    if _invalid_allergens(allergens):
+        return {"error": "Allergens must be a list of non-empty strings"}
+    if any(
+        value is not None and not value.strip()
+        for value in (city, cuisine, query)
+    ):
+        return {"error": "Search filters must not be empty strings"}
     if session is None:
         return search_restaurants_data(
             city=city,
@@ -179,17 +221,21 @@ def get_menu(
         restaurant_id: Dataset restaurant id.
         token: Optional eval token to validate.
     """
-    _, error = _load_session(token)
+    session, error = _load_session(token)
     if error is not None:
         return error
     restaurant = RESTAURANTS.get(restaurant_id)
     if restaurant is None:
         return {"error": f"Unknown restaurant: {restaurant_id}"}
+    excluded_allergens = (session or {}).get("allergens", [])
+    session_diet = (session or {}).get("diet")
     return {
         **restaurant,
         "dishes": [
             dict(DISHES[dish_id])
             for dish_id in DISHES_BY_RESTAURANT.get(restaurant_id, [])
+            if _matches_diet(DISHES[dish_id], session_diet)
+            and not _has_allergen(DISHES[dish_id], excluded_allergens)
         ],
     }
 
@@ -218,6 +264,10 @@ def add_to_cart(
     session, error = _load_session(token)
     if error is not None:
         return error
+    if not _valid_diet(diet):
+        return {"error": f"Unsupported diet: {diet}"}
+    if _invalid_allergens(allergens):
+        return {"error": "Allergens must be a list of non-empty strings"}
     effective_diet, has_conflicting_diets = _combined_diet(
         diet, session["diet"] if session else None
     )
@@ -244,9 +294,12 @@ def view_cart(
         cart_id: Cart id to inspect.
         token: Optional eval token to validate.
     """
-    _, error = _load_session(token)
+    session, error = _load_session(token)
     if error is not None:
         return error
+    constraint_error = _cart_constraint_error(cart_id, session)
+    if constraint_error is not None:
+        return constraint_error
     return cart_tools.view_cart(cart_id)
 
 
@@ -261,9 +314,12 @@ def preview_order(
         cart_id: Cart id to preview.
         token: Optional eval token to validate.
     """
-    _, error = _load_session(token)
+    session, error = _load_session(token)
     if error is not None:
         return error
+    constraint_error = _cart_constraint_error(cart_id, session)
+    if constraint_error is not None:
+        return constraint_error
     return cart_tools.preview_order(cart_id)
 
 
@@ -284,9 +340,12 @@ def place_order(
         payment_method: Recorded payment method; no payment is processed.
         token: Optional eval token to validate.
     """
-    _, error = _load_session(token)
+    session, error = _load_session(token)
     if error is not None:
         return error
+    constraint_error = _cart_constraint_error(cart_id, session)
+    if constraint_error is not None:
+        return constraint_error
     return order_tools.place_order(
         cart_id,
         customer_name=customer_name,

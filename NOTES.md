@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Adversarial guardrails - 2026-12-22
+- Built: Added `tests/test_guardrails.py` and enforced session filters in `app/mcp_server.py` (`get_menu`, cart reads, and order placement).
+- Why this way: Reused the existing diet/allergen predicates; rejected prompt-based filtering because tool results must enforce constraints.
+- Would break if: Removing cart validation lets pre-existing unsafe dishes bypass an eval session during preview or ordering.
+- Data fact: Eight restaurant descriptions contain instruction-like text, nine restaurants are closed, and `D0558` costs 100.
+- Interview question: How are eval constraints applied to existing carts? Answer: Validate each stored dish before returning or ordering.<br>Reject the operation if any dish violates the session.
+
 ## MCP server wrappers - 2026-12-22
 - Built: Added eight named wrappers in `app/mcp_server.py`, the `/mcp` mount in `app/main.py`, and `tests/test_mcp.py`.
 - Why this way: Used `MCPServer` because installed MCP 2.4 lacks FastMCP; rejected separate transports to prevent tool drift.
