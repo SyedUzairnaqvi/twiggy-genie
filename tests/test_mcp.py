@@ -92,6 +92,29 @@ def test_search_tool_works_without_token() -> None:
     assert all(result["city"] == "Bengaluru" for result in results)
 
 
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/"])
+def test_mcp_initialize_works_without_redirect(path: str) -> None:
+    headers = {
+        "accept": "application/json, text/event-stream",
+        "content-type": "application/json",
+    }
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "slash-test", "version": "1.0"},
+        },
+    }
+    with TestClient(app, follow_redirects=False) as client:
+        response = client.post(path, headers=headers, json=request)
+
+    assert response.status_code == 200
+    assert response.headers.get("mcp-session-id")
+
+
 def test_token_constraints_narrow_search() -> None:
     with TestClient(app) as client:
         token = client.post(

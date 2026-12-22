@@ -22,6 +22,20 @@ async def _mcp_http_mount(scope: Scope, receive: Receive, send: Send) -> None:
     await _mcp_http_app(scope, receive, send)
 
 
+class _MCPBarePath:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        root_path = scope.get("root_path", "")
+        mount_path = f"{root_path.rstrip('/')}/mcp"
+        mcp_scope = {
+            **scope,
+            "app_root_path": scope.get("app_root_path", root_path),
+            "root_path": mount_path,
+            "path": f"{mount_path}/",
+            "raw_path": f"{mount_path}/".encode(),
+        }
+        await _mcp_http_mount(mcp_scope, receive, send)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     global _mcp_http_app
@@ -38,6 +52,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(eval_router)
+app.add_route(
+    "/mcp",
+    _MCPBarePath(),
+    methods=["GET", "POST", "DELETE"],
+)
 app.mount("/mcp", _mcp_http_mount)
 
 

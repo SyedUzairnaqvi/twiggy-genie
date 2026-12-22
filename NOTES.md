@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## MCP bare path - 2026-12-22
+- Built: Added a slashless `/mcp` ASGI route in `app/main.py` and initialization coverage for both endpoint paths in `tests/test_mcp.py`.
+- Why this way: Reused the existing MCP application and mount; rejected global slash-redirect changes to avoid affecting unrelated routes.
+- Would break if: Removing the explicit bare route makes POST clients that do not follow redirects fail initialization.
+- Data fact: The MCP server negotiates protocol version `2025-03-26` during initialization.
+- Interview question: Why adapt the ASGI scope? Answer: The bare alias needs to appear as the mounted app root.<br>This avoids redirecting while preserving the original trailing-slash mount.
+
 ## Adversarial guardrails - 2026-12-22
 - Built: Added `tests/test_guardrails.py` and enforced session filters in `app/mcp_server.py` (`get_menu`, cart reads, and order placement).
 - Why this way: Reused the existing diet/allergen predicates; rejected prompt-based filtering because tool results must enforce constraints.
