@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 
 import app.orders as order_tools
-from app.cart import add_to_cart, preview_order, reset_carts, view_cart
+from app.cart import CARTS, add_to_cart, preview_order, reset_carts, view_cart
 from app.data import DISHES, RESTAURANTS
 from app.orders import (
     ORDERS,
@@ -98,7 +98,7 @@ def test_missing_address_is_rejected_without_clearing_cart() -> None:
 
 def test_cart_line_over_twenty_is_rejected() -> None:
     cart = add_to_cart("R001", "D0001", quantity=20)
-    add_to_cart("R001", "D0001", cart_id=cart["cart_id"])
+    CARTS[cart["cart_id"]]["lines"]["D0001"] = 21
 
     result = place_order(cart["cart_id"], address="12 MG Road, Bengaluru")
 

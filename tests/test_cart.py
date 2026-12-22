@@ -97,6 +97,30 @@ def test_out_of_range_quantity_is_rejected(quantity: int) -> None:
     assert "quantity" in result["error"].casefold()
 
 
+@pytest.mark.parametrize(("initial", "additional"), [(20, 20), (15, 10)])
+def test_adding_cannot_exceed_twenty_per_dish_line(
+    initial: int,
+    additional: int,
+) -> None:
+    first = add_to_cart("R001", "D0001", quantity=initial)
+    rejected = add_to_cart(
+        "R001",
+        "D0001",
+        quantity=additional,
+        cart_id=first["cart_id"],
+    )
+    cart = view_cart(first["cart_id"])
+
+    assert "error" in rejected
+    assert "20" in rejected["error"]
+    assert cart["lines"][0]["quantity"] == initial
+    assert cart["item_count"] == initial
+    assert all(
+        quantity <= 20
+        for quantity in CARTS[first["cart_id"]]["lines"].values()
+    )
+
+
 def test_view_unknown_cart_returns_error_dict() -> None:
     result = view_cart(str(uuid4()))
 

@@ -1,4 +1,4 @@
-fastapi
-uvicorn
-pytest
-mcp>=2.4,<3
+# mcp 2.4 and above need Python 3.11 or newer.
+fastapi==0.136.0
+uvicorn==0.44.0
+mcp==2.4.0

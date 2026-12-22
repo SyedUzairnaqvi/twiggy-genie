@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Cart quantity and dependency pins - 2026-12-23
+- Built: Capped accumulated dish lines in `app/cart.py`, added boundary coverage in `tests/test_cart.py` and `tests/test_orders.py`, and pinned runtime packages in `requirements.txt`.
+- Why this way: Reject over-limit additions before cart mutation; omitted pytest because it is installed locally and is not a runtime dependency.
+- Would break if: Removing the accumulated check lets individually valid additions store more than 20 of one dish.
+- Data fact: `D0001` belongs to `R001` and costs 343.
+- Interview question: Why check the accumulated count? Answer: Each addition may be valid while the combined line is not.<br>Rejecting before mutation preserves the cart invariant.
+
 ## MCP search response shape - 2026-12-23
 - Built: Added single-block JSON list serialization in `app/mcp_server.py`, ID-bearing unique dish summaries in `app/tools.py`, and MCP/search regression tests.
 - Why this way: Returned a complete `CallToolResult`; rejected the default list conversion because it flattens each restaurant into separate content blocks.

@@ -59,12 +59,19 @@ def add_to_cart(
             )
         }
 
+    line_quantity = (cart["lines"].get(dish_id, 0) if cart else 0) + quantity
+    if line_quantity > 20:
+        return {
+            "error": (
+                f"Cannot add dish {dish_id}: line quantity cannot exceed 20"
+            )
+        }
+
     if cart is None:
         cart_id = str(uuid4())
         cart = {"restaurant_id": restaurant_id, "lines": {}}
         CARTS[cart_id] = cart
 
-    line_quantity = cart["lines"].get(dish_id, 0) + quantity
     cart["lines"][dish_id] = line_quantity
     return {
         "cart_id": cart_id,
