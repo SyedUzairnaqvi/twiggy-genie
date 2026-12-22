@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Cart tools - 2026-12-22
+- Built: Added `app/cart.py` (`add_to_cart`, `view_cart`, `preview_order`, `reset_carts`) and `tests/test_cart.py`.
+- Why this way: Reused search filters and a UUID-keyed dict; rejected a class to keep cart operations plain functions.
+- Would break if: Removing cart state prevents repeated additions, cart inspection, and order previews.
+- Data fact: `D0001` costs 343; `D0002` costs 286; `R023`'s `D0558` costs 100; `D0010` lists `peanut`.
+- Interview question: Why keep one restaurant per cart? Answer: It preserves restaurant identity.<br>It prevents mixed-restaurant orders.
+
 ## Dataset schema alignment - 2026-12-22
 - Built: Updated `app/tools.py` (`search_restaurants`, `get_menu`) and `tests/test_tools.py`.
 - Why this way: Reused `app.data` records and `price_band`; rejected estimated two-person prices because the dataset lacks that field.
