@@ -38,6 +38,17 @@ Twiggy Genie is a FastAPI service that serves the bundled restaurant and dish da
 - Commit with a conventional message.
 - Never claim a step is done without test output.
 
+## Learning log
+
+After every step that changes code, and before the commit, append one entry to `NOTES.md` at the top with five lines, in this shape:
+
+## <step name> - <date>
+- Built: <what exists, naming files and functions>.
+- Why this way: <design choice and one rejected alternative, with reason>.
+- Would break if: <what stops working if this piece is removed or changed>.
+- Data fact: <a verified fact about the real data>.
+- Interview question: <question> Answer: <first answer line><br><second answer line>
+
 ## Style
 
 - Use Python 3, FastAPI, plain functions over classes, and type hints.
