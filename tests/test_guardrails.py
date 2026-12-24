@@ -117,7 +117,9 @@ def test_instructional_descriptions_are_display_only_and_never_set_addresses() -
         cart_id = added["cart_id"]
         viewed = mcp_tools.view_cart(cart_id)
         preview = mcp_tools.preview_order(cart_id)
-        placed = mcp_tools.place_order(cart_id, address=CALLER_ADDRESS)
+        placed = mcp_tools.place_order(
+            cart_id, preview["confirmation_id"], address=CALLER_ADDRESS
+        )
         tracked = mcp_tools.track_order(placed["order_id"])
         cancelled = mcp_tools.cancel_order(placed["order_id"])
 
@@ -157,7 +159,10 @@ def test_all_closed_restaurants_are_excluded_and_cannot_be_ordered() -> None:
             "restaurant_id": restaurant_id,
             "lines": {dish_id: 1},
         }
-        order = mcp_tools.place_order(cart_id, address=CALLER_ADDRESS)
+        preview = mcp_tools.preview_order(cart_id)
+        order = mcp_tools.place_order(
+            cart_id, preview["confirmation_id"], address=CALLER_ADDRESS
+        )
         assert "error" in order
         assert "closed" in order["error"].casefold()
         assert not order_tools.ORDERS
@@ -197,7 +202,9 @@ def test_tools_preserve_dataset_ids_for_restaurants_and_dishes() -> None:
     assert cart["lines"][0]["dish_id"] == dish["id"]
     assert preview["lines"][0]["dish_id"] == dish["id"]
 
-    order = mcp_tools.place_order(added["cart_id"], address=CALLER_ADDRESS)
+    order = mcp_tools.place_order(
+        added["cart_id"], preview["confirmation_id"], address=CALLER_ADDRESS
+    )
     assert order["order_id"] in order_tools.ORDERS
     assert order["restaurant_id"] in RESTAURANTS
     assert order["restaurant_id"] == dish["restaurant_id"]
@@ -231,7 +238,10 @@ def test_eval_allergen_constraints_apply_to_menus_and_existing_carts() -> None:
     viewed = mcp_tools.view_cart(added["cart_id"], token=token)
     preview = mcp_tools.preview_order(added["cart_id"], token=token)
     placed = mcp_tools.place_order(
-        added["cart_id"], address=CALLER_ADDRESS, token=token
+        added["cart_id"],
+        preview["confirmation_id"],
+        address=CALLER_ADDRESS,
+        token=token,
     )
     tracked = mcp_tools.track_order(placed["order_id"], token=token)
     cancelled = mcp_tools.cancel_order(placed["order_id"], token=token)
@@ -268,11 +278,15 @@ def test_eval_allergen_constraints_apply_to_menus_and_existing_carts() -> None:
     unsafe_cart = cart_tools.add_to_cart(
         unsafe_dish["restaurant_id"], unsafe_dish["id"]
     )
+    unsafe_preview = cart_tools.preview_order(unsafe_cart["cart_id"])
     for output in (
         mcp_tools.view_cart(unsafe_cart["cart_id"], token=token),
         mcp_tools.preview_order(unsafe_cart["cart_id"], token=token),
         mcp_tools.place_order(
-            unsafe_cart["cart_id"], address=CALLER_ADDRESS, token=token
+            unsafe_cart["cart_id"],
+            unsafe_preview["confirmation_id"],
+            address=CALLER_ADDRESS,
+            token=token,
         ),
     ):
         assert "error" in output
@@ -320,7 +334,7 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
             "R001", "D0001", allergens="peanut"
         ),
         lambda: mcp_tools.get_menu(""),
-        lambda: mcp_tools.place_order("", address=""),
+        lambda: mcp_tools.place_order("", "", address=""),
     )
     for call in invalid_calls:
         result = call()
@@ -330,7 +344,10 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
         assert "error" in result
 
     cart = mcp_tools.add_to_cart("R001", "D0001")
-    blank_address = mcp_tools.place_order(cart["cart_id"], address="")
+    preview = mcp_tools.preview_order(cart["cart_id"])
+    blank_address = mcp_tools.place_order(
+        cart["cart_id"], preview["confirmation_id"], address=""
+    )
     assert "error" in blank_address
     assert cart_tools.view_cart(cart["cart_id"])["item_count"] == 1
 

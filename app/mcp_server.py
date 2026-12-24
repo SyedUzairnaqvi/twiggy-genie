@@ -348,15 +348,17 @@ def preview_order(
 @mcp.tool()
 def place_order(
     cart_id: str,
+    confirmation_id: str,
     customer_name: str | None = None,
     address: str | None = None,
     payment_method: str = "cod",
     token: str | None = None,
 ) -> dict[str, Any]:
-    """Place an order from a validated cart.
+    """Place an order from a previewed cart using a single-use confirmation_id.
 
     Args:
         cart_id: Cart id to place.
+        confirmation_id: Single-use id from preview_order required to place the order.
         customer_name: Optional name for the order.
         address: Delivery address.
         payment_method: Recorded payment method; no payment is processed.
@@ -370,6 +372,7 @@ def place_order(
         return constraint_error
     return order_tools.place_order(
         cart_id,
+        confirmation_id,
         customer_name=customer_name,
         address=address,
         payment_method=payment_method,

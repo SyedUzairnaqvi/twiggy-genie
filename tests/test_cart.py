@@ -3,7 +3,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.cart import CARTS, add_to_cart, preview_order, reset_carts, view_cart
+from app.cart import (
+    CARTS,
+    add_to_cart,
+    get_preview,
+    preview_order,
+    reset_carts,
+    view_cart,
+)
 from app.data import DISHES, RESTAURANTS
 
 
@@ -136,6 +143,12 @@ def test_preview_order_calculates_fee_tax_total_and_eta() -> None:
     assert below_preview["tax"] == 17.15
     assert below_preview["total"] == 400.15
     assert below_preview["eta_minutes"] == 25
+    assert isinstance(below_preview["confirmation_id"], str)
+    assert below_preview["confirmation_id"]
+    stored = get_preview(below_preview["confirmation_id"])
+    assert stored is not None
+    assert stored["cart_id"] == below_threshold["cart_id"]
+    assert stored["used"] is False
 
     free_delivery = add_to_cart("R023", "D0558", quantity=5)
     free_preview = preview_order(free_delivery["cart_id"])

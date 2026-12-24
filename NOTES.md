@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Preview confirmation IDs - 2026-12-24
+- Built: Added `PREVIEWS`, `PREVIEW_TTL`, and `get_preview` in `app/cart.py`, returned `confirmation_id` from `preview_order`, required and validated single-use expiring `confirmation_id` in `app/orders.py` (`place_order`) and `app/mcp_server.py`, and updated/added tests in `tests/test_cart.py`, `tests/test_orders.py`, and `tests/test_guardrails.py`.
+- Why this way: Validated confirmation tokens against `datetime.now(timezone.utc)` before any cart mutation or order creation and computed order totals directly without re-calling `preview_order`; rejected re-calling `preview_order` inside `place_order` because it would leak unused confirmation records into `PREVIEWS`.
+- Would break if: Removing the `record["used"] = True` update or TTL check lets a single confirmation ID place duplicate or stale orders.
+- Data fact: `D0001` at `R001` costs 343 with `prep_minutes` 10, producing a preview total of 400.15 (40 delivery fee, 17.15 tax) and `eta_minutes` 25.
+- Interview question: Why compare `created_at` to `datetime.now(timezone.utc)` instead of `order_tools.now()`? Answer: `app/cart.py` timestamps previews with real UTC time.<br>Tests that patch `order_tools.now` to a fixed past date would otherwise never expire stale previews.
+
 ## Diet enum update - 2026-12-24
 - Built: Updated `EvalSessionRequest.diet` in `app/eval.py`, `VALID_DIETS`/`_valid_diet`/`_matches_diet` in `app/tools.py`, `_combined_diet` and docstring in `app/mcp_server.py`, and diet tests in `tests/test_eval.py`, `tests/test_tools.py`, `tests/test_cart.py`, and `tests/test_guardrails.py`.
 - Why this way: Shared `VALID_DIETS` and `_valid_diet` from `app/tools.py` and matched `jain` via the real `jain_friendly` field; rejected treating `jain` as `veg` or keeping `vegan`/`non_veg` because the dataset explicitly records `jain_friendly` and `egg`.

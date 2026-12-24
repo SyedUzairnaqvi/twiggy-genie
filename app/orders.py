@@ -3,6 +3,7 @@ from typing import Any
 from uuid import uuid4
 
 from app import cart as cart_tools
+from app.cart import PREVIEWS, PREVIEW_TTL
 from app.data import DISHES, RESTAURANTS
 
 
@@ -49,10 +50,23 @@ def _timeline(order: dict[str, Any], current_time: datetime) -> list[dict[str, s
 
 def place_order(
     cart_id: str,
+    confirmation_id: str,
     customer_name: str | None = None,
     address: str | None = None,
     payment_method: str = "cod",
 ) -> dict[str, Any]:
+    if not confirmation_id or not isinstance(confirmation_id, str) or not confirmation_id.strip():
+        return {"error": "A confirmation_id from preview_order is required"}
+    record = PREVIEWS.get(confirmation_id)
+    if record is None:
+        return {"error": "Unknown confirmation_id"}
+    if record["cart_id"] != cart_id:
+        return {"error": "confirmation_id does not belong to this cart"}
+    if record["used"]:
+        return {"error": "confirmation_id has already been used"}
+    if datetime.now(timezone.utc) - record["created_at"] > PREVIEW_TTL:
+        return {"error": "confirmation_id has expired"}
+
     cart_summary = cart_tools.view_cart(cart_id)
     if "error" in cart_summary:
         return cart_summary
@@ -68,9 +82,13 @@ def place_order(
     if address is None or not address.strip():
         return {"error": "A delivery address is required"}
 
-    preview = cart_tools.preview_order(cart_id)
-    if "error" in preview:
-        return preview
+    subtotal = cart_summary["subtotal"]
+    delivery_fee = 0 if subtotal >= 500 else 40
+    tax = round(subtotal * 0.05, 2)
+    total = round(subtotal + delivery_fee + tax, 2)
+    eta_minutes = max(
+        DISHES[line["dish_id"]]["prep_minutes"] for line in cart_summary["lines"]
+    ) + 15
 
     order_id = str(uuid4())
     while order_id in ORDERS or order_id in RESTAURANTS or order_id in DISHES:
@@ -83,8 +101,8 @@ def place_order(
         "restaurant_id": restaurant_id,
         "restaurant_name": restaurant["name"],
         "item_count": cart_summary["item_count"],
-        "total": preview["total"],
-        "eta_minutes": preview["eta_minutes"],
+        "total": total,
+        "eta_minutes": eta_minutes,
         "placed_at": placed_at,
         "customer_name": customer_name,
         "address": address,
@@ -92,6 +110,7 @@ def place_order(
         "cancelled_at": None,
     }
     ORDERS[order_id] = order
+    record["used"] = True
     cart_tools.CARTS[cart_id]["lines"].clear()
 
     return {
@@ -100,8 +119,8 @@ def place_order(
         "restaurant_id": restaurant_id,
         "restaurant_name": restaurant["name"],
         "item_count": cart_summary["item_count"],
-        "total": preview["total"],
-        "eta_minutes": preview["eta_minutes"],
+        "total": total,
+        "eta_minutes": eta_minutes,
         "placed_at": placed_at.isoformat(),
         "payment_method": payment_method,
     }

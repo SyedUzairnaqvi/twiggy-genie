@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -6,10 +7,17 @@ from app.tools import _has_allergen, _matches_diet
 
 
 CARTS: dict[str, dict[str, Any]] = {}
+PREVIEWS: dict[str, dict[str, Any]] = {}
+PREVIEW_TTL = timedelta(minutes=10)
 
 
 def reset_carts() -> None:
     CARTS.clear()
+    PREVIEWS.clear()
+
+
+def get_preview(confirmation_id: str) -> dict[str, Any] | None:
+    return PREVIEWS.get(confirmation_id)
 
 
 def add_to_cart(
@@ -131,6 +139,14 @@ def preview_order(cart_id: str) -> dict[str, Any]:
     eta_minutes = max(
         DISHES[dish_id]["prep_minutes"] for dish_id in cart["lines"]
     ) + 15
+    preview_id = str(uuid4())
+    PREVIEWS[preview_id] = {
+        "cart_id": cart_id,
+        "subtotal": subtotal,
+        "total": total,
+        "created_at": datetime.now(timezone.utc),
+        "used": False,
+    }
 
     return {
         **cart_summary,
@@ -138,4 +154,5 @@ def preview_order(cart_id: str) -> dict[str, Any]:
         "tax": tax,
         "total": total,
         "eta_minutes": eta_minutes,
+        "confirmation_id": preview_id,
     }
