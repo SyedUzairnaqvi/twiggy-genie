@@ -70,3 +70,13 @@ def dataset_summary() -> dict[str, int | list[str]]:
     counts = load()
     cities = sorted({restaurant["city"] for restaurant in RESTAURANTS.values()})
     return {**counts, "cities": cities}
+
+@app.get("/")
+def root():
+    return {
+        "service": "twiggy-genie",
+        "health": "/health",
+        "mcp": "/mcp",
+        "eval_token": "POST /api/eval/token",
+        "dataset": "/api/dataset/summary",
+    }
