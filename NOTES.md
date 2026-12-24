@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Remove invented fees and derive ETA from data - 2026-12-24
+- Built: Removed `delivery_fee` and `tax` from `preview_order` in `app/cart.py` and `place_order` in `app/orders.py` (`total = round(subtotal, 2)`), added `estimate_travel_minutes` using `city`, `lat`, and `lng`, and updated `ARCHITECTURE.md`, `tests/test_cart.py`, and `tests/test_guardrails.py`.
+- Why this way: Used haversine distance to the city's restaurant centroid at 20 km/h (rounded up, 5-minute floor) as a deterministic proxy; rejected a flat `+15` or invented address distance because `data/restaurants.json` has no distance, radius, area, or user-location field.
+- Would break if: Re-introducing fees or tax pushes single-dish previews above `max_price`, breaking `search_restaurants` budget guarantees against `preview_order`.
+- Data fact: All 120 restaurants have `city`, `lat`, `lng` with zero missing values; `R001` is 8.73 km from the Bengaluru centroid (27 min travel) and `R023` is 6.15 km from the Pune centroid (19 min travel).
+- Interview question: Why compute `total` from `subtotal` alone? Answer: Neither delivery fee nor tax exists in the dataset.<br>Dropping them ensures a `max_price=300` dish previews at or below 300.
+
 ## Preview confirmation IDs - 2026-12-24
 - Built: Added `PREVIEWS`, `PREVIEW_TTL`, and `get_preview` in `app/cart.py`, returned `confirmation_id` from `preview_order`, required and validated single-use expiring `confirmation_id` in `app/orders.py` (`place_order`) and `app/mcp_server.py`, and updated/added tests in `tests/test_cart.py`, `tests/test_orders.py`, and `tests/test_guardrails.py`.
 - Why this way: Validated confirmation tokens against `datetime.now(timezone.utc)` before any cart mutation or order creation and computed order totals directly without re-calling `preview_order`; rejected re-calling `preview_order` inside `place_order` because it would leak unused confirmation records into `PREVIEWS`.

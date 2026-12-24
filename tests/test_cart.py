@@ -6,6 +6,7 @@ import pytest
 from app.cart import (
     CARTS,
     add_to_cart,
+    estimate_travel_minutes,
     get_preview,
     preview_order,
     reset_carts,
@@ -134,15 +135,17 @@ def test_view_unknown_cart_returns_error_dict() -> None:
     assert "error" in result
 
 
-def test_preview_order_calculates_fee_tax_total_and_eta() -> None:
+def test_preview_order_calculates_total_without_fees_and_data_eta() -> None:
     below_threshold = add_to_cart("R001", "D0001")
     below_preview = preview_order(below_threshold["cart_id"])
 
     assert below_preview["subtotal"] == 343
-    assert below_preview["delivery_fee"] == 40
-    assert below_preview["tax"] == 17.15
-    assert below_preview["total"] == 400.15
-    assert below_preview["eta_minutes"] == 25
+    assert below_preview["total"] == 343
+    assert "delivery_fee" not in below_preview
+    assert "tax" not in below_preview
+    assert below_preview["eta_minutes"] == 10 + estimate_travel_minutes(
+        RESTAURANTS["R001"]
+    )
     assert isinstance(below_preview["confirmation_id"], str)
     assert below_preview["confirmation_id"]
     stored = get_preview(below_preview["confirmation_id"])
@@ -154,10 +157,23 @@ def test_preview_order_calculates_fee_tax_total_and_eta() -> None:
     free_preview = preview_order(free_delivery["cart_id"])
 
     assert free_preview["subtotal"] == 500
-    assert free_preview["delivery_fee"] == 0
-    assert free_preview["tax"] == 25
-    assert free_preview["total"] == 525
-    assert free_preview["eta_minutes"] == 33
+    assert free_preview["total"] == 500
+    assert "delivery_fee" not in free_preview
+    assert "tax" not in free_preview
+    assert free_preview["eta_minutes"] == 18 + estimate_travel_minutes(
+        RESTAURANTS["R023"]
+    )
+
+
+def test_preview_under_300_matches_subtotal_with_no_fee_or_tax_keys() -> None:
+    cart = add_to_cart("R023", "D0558", quantity=2)
+    preview = preview_order(cart["cart_id"])
+
+    assert preview["subtotal"] == 200
+    assert preview["total"] == preview["subtotal"]
+    assert all(
+        "delivery_fee" not in key and "tax" not in key for key in preview
+    )
 
 
 def test_preview_empty_cart_returns_error_dict() -> None:

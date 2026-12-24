@@ -3,7 +3,7 @@ from typing import Any
 from uuid import uuid4
 
 from app import cart as cart_tools
-from app.cart import PREVIEWS, PREVIEW_TTL
+from app.cart import PREVIEWS, PREVIEW_TTL, estimate_travel_minutes
 from app.data import DISHES, RESTAURANTS
 
 
@@ -83,12 +83,10 @@ def place_order(
         return {"error": "A delivery address is required"}
 
     subtotal = cart_summary["subtotal"]
-    delivery_fee = 0 if subtotal >= 500 else 40
-    tax = round(subtotal * 0.05, 2)
-    total = round(subtotal + delivery_fee + tax, 2)
+    total = round(subtotal, 2)
     eta_minutes = max(
         DISHES[line["dish_id"]]["prep_minutes"] for line in cart_summary["lines"]
-    ) + 15
+    ) + estimate_travel_minutes(restaurant)
 
     order_id = str(uuid4())
     while order_id in ORDERS or order_id in RESTAURANTS or order_id in DISHES:

@@ -50,7 +50,7 @@ All eight tools return plain dictionaries. A refusal is a dictionary with an `er
 | `get_menu` | `restaurant_id`, `token` | The restaurant record plus `dishes`, every dish of that restaurant unfiltered. Unknown id returns `{"error": ...}`. |
 | `add_to_cart` | `restaurant_id`, `dish_id`, `quantity`, `cart_id`, `diet`, `allergens`, `token` | `cart_id`, the added `line`, and `item_count`. Creates a cart when `cart_id` is omitted. |
 | `view_cart` | `cart_id`, `token` | `cart_id`, `restaurant_id`, `restaurant_name`, `lines` (with `unit_price` and `line_total`), `item_count`, `subtotal`. |
-| `preview_order` | `cart_id`, `token` | The cart summary plus `delivery_fee`, `tax`, `total`, `eta_minutes` and `confirmation_id`. |
+| `preview_order` | `cart_id`, `token` | The cart summary plus `total`, `eta_minutes` and `confirmation_id`. |
 | `place_order` | `cart_id`, `confirmation_id`, `customer_name`, `address`, `payment_method`, `token` | `order_id`, `status`, `restaurant_id`, `restaurant_name`, `item_count`, `total`, `eta_minutes`, `placed_at`, `payment_method`. |
 | `track_order` | `order_id`, `token` | `order_id`, `status`, `timeline` of `{status, at}`. |
 | `cancel_order` | `order_id`, `token` | `order_id`, `status` `"cancelled"`, `cancelled_at`. |
@@ -109,7 +109,7 @@ Allergen tags in the data are `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `e
 
 ## Money and time
 
-`subtotal` is the sum of `price × quantity`. `preview_order` and `place_order` then add a delivery fee of 40 rupees when the subtotal is under 500, and tax at 5 percent rounded to two decimals, and the result is `total`. `eta_minutes` is the largest `prep_minutes` in the cart plus a flat 15 minutes. Neither the fee nor the tax comes from the dataset; both are this implementation's own rule, and both are recomputed at placement rather than trusted from the preview.
+`subtotal` is the sum of `price × quantity`. Neither a delivery fee nor tax exists in the dataset, so `preview_order` and `place_order` omit both fields and set `total = round(subtotal, 2)`. That keeps single-dish budget searches (`price <= max_price`) aligned with what a preview charges. `eta_minutes` is the largest `prep_minutes` in the cart plus a travel estimate from `estimate_travel_minutes(restaurant)`. Because `data/restaurants.json` has no distance, radius, area or customer-location field, the travel estimate is a deterministic proxy using each restaurant's recorded `city`, `lat` and `lng`: haversine distance from the restaurant to the mean `lat`/`lng` of all restaurants in that city at 20 km/h (3 min/km), rounded up with a 5-minute floor. Both `total` and `eta_minutes` are recomputed at placement rather than trusted from the preview.
 
 ## The dataset
 
@@ -140,7 +140,6 @@ Test functions are 71; the collected count is 78 because some tests are paramete
 - **State is in memory.** Simple to read and to test, and it loses everything on restart. A single process only; no locking.
 - **The token is optional.** Omitting it skips every session constraint, so per-user isolation rests on cart ids being unguessable rather than on authentication.
 - **Carts are keyed by cart id, not by user.** Anyone holding a cart id can read or place it.
-- **ETA is flat.** It is prep time plus 15 minutes, not the distance-based travel the brief describes.
-- **Fees and tax are invented here.** A request for "under 300" previews above 300 once the fee and tax land.
+- **ETA uses a city-centroid proxy.** `data/restaurants.json` has no distance, radius, area or user-location field, so travel time is derived from each restaurant's `lat`/`lng` relative to its `city` centroid rather than from the customer's address.
 - **Descriptions are returned.** The injection defence is that the rules ignore restaurant text, not that the text is withheld.
 - **No agent or web page yet.** The MCP surface and the HTTP API exist; Genie, the streaming chat with a tool trace, and the eval script do not.

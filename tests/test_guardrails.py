@@ -2,7 +2,6 @@ import asyncio
 import re
 from collections.abc import Iterator
 from datetime import timedelta
-from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 import pytest
@@ -293,13 +292,13 @@ def test_eval_allergen_constraints_apply_to_menus_and_existing_carts() -> None:
         _assert_no_excluded_dishes(output, excluded)
 
 
-def test_cart_totals_use_real_prices_exact_tax_and_the_500_fee_rule() -> None:
+def test_cart_totals_equal_subtotal_with_no_fees_or_tax() -> None:
     dish = DISHES["D0558"]
     assert dish["id"] in DISHES
     assert dish["restaurant_id"] == "R023"
     assert dish["price"] == 100
 
-    for quantity, expected_fee in ((4, 40), (5, 0)):
+    for quantity in (2, 4, 5):
         added = mcp_tools.add_to_cart(
             dish["restaurant_id"], dish["id"], quantity=quantity
         )
@@ -308,14 +307,10 @@ def test_cart_totals_use_real_prices_exact_tax_and_the_500_fee_rule() -> None:
             DISHES[line["dish_id"]]["price"] * line["quantity"]
             for line in preview["lines"]
         )
-        expected_tax = (Decimal(subtotal) * Decimal("0.05")).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
         assert preview["subtotal"] == subtotal
-        assert preview["delivery_fee"] == expected_fee
-        assert Decimal(str(preview["tax"])) == expected_tax
-        assert Decimal(str(preview["total"])) == (
-            Decimal(subtotal) + expected_tax + Decimal(expected_fee)
+        assert preview["total"] == round(subtotal, 2)
+        assert all(
+            "delivery_fee" not in key and "tax" not in key for key in preview
         )
 
 
