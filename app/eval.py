@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 
 class EvalSessionRequest(BaseModel):
-    diet: Literal["veg", "vegan", "non_veg"] | None = None
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
     allergens: list[str] = Field(default_factory=list)
     city: str | None = None
     budget: float | None = None

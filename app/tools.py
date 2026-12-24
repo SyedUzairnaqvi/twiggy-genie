@@ -17,20 +17,30 @@ def _has_allergen(dish: dict[str, Any], allergens: list[str]) -> bool:
     )
 
 
+VALID_DIETS = frozenset({"veg", "jain", "eggetarian", "nonveg"})
+
+
+def _valid_diet(diet: str | None) -> bool:
+    return diet is None or diet.casefold() in VALID_DIETS
+
+
 def _matches_diet(dish: dict[str, Any], diet: str | None) -> bool:
     if diet is None:
         return True
 
+    diet_key = diet.casefold()
+    if diet_key not in VALID_DIETS:
+        return False
+
     veg_type = dish["veg_type"].casefold()
-    if diet.casefold() == "non_veg":
-        return veg_type == "nonveg"
-    if diet.casefold() == "veg":
+    if diet_key == "veg":
         return veg_type == "veg"
-    if diet.casefold() == "vegan":
-        dish_allergens = {
-            _normalise_allergen(allergen) for allergen in dish["allergens"]
-        }
-        return veg_type == "veg" and not dish_allergens.intersection({"dairy", "egg"})
+    if diet_key == "jain":
+        return veg_type == "veg" and bool(dish.get("jain_friendly"))
+    if diet_key == "eggetarian":
+        return veg_type in {"veg", "egg"}
+    if diet_key == "nonveg":
+        return True
     return False
 
 

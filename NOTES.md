@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Diet enum update - 2026-12-24
+- Built: Updated `EvalSessionRequest.diet` in `app/eval.py`, `VALID_DIETS`/`_valid_diet`/`_matches_diet` in `app/tools.py`, `_combined_diet` and docstring in `app/mcp_server.py`, and diet tests in `tests/test_eval.py`, `tests/test_tools.py`, `tests/test_cart.py`, and `tests/test_guardrails.py`.
+- Why this way: Shared `VALID_DIETS` and `_valid_diet` from `app/tools.py` and matched `jain` via the real `jain_friendly` field; rejected treating `jain` as `veg` or keeping `vegan`/`non_veg` because the dataset explicitly records `jain_friendly` and `egg`.
+- Would break if: Leaving old `vegan` or `non_veg` strings in `_combined_diet` or validators would accept removed diets or reject `jain` and `eggetarian`.
+- Data fact: `data/dishes.json` has 3000 dishes tagged `veg` (2032), `nonveg` (775), and `egg` (193), with 768 `veg` dishes marked `jain_friendly: true` and 62 `nonveg` dishes carrying `egg` as an allergen.
+- Interview question: Why match `eggetarian` on `veg_type` instead of `allergens`? Answer: 62 `nonveg` dishes contain `egg` as an allergen.<br>Filtering on `veg_type in {"veg", "egg"}` excludes non-veg items like Chicken Kathi Roll.
+
 ## Cart quantity and dependency pins - 2026-12-23
 - Built: Capped accumulated dish lines in `app/cart.py`, added boundary coverage in `tests/test_cart.py` and `tests/test_orders.py`, and pinned runtime packages in `requirements.txt`.
 - Why this way: Reject over-limit additions before cart mutation; omitted pytest because it is installed locally and is not a runtime dependency.

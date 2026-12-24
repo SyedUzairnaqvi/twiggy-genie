@@ -313,7 +313,7 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
         lambda: mcp_tools.add_to_cart("R001", "D9999"),
         lambda: mcp_tools.add_to_cart("R001", "D0001", quantity=-1),
         lambda: mcp_tools.add_to_cart("", "D0001"),
-        lambda: _search_mcp(diet="vegan "),
+        lambda: _search_mcp(diet="jain "),
         lambda: _search_mcp(query=""),
         lambda: mcp_tools.search_restaurants(allergens="peanut"),
         lambda: mcp_tools.add_to_cart(

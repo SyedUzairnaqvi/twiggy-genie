@@ -67,18 +67,18 @@ def test_peanut_dish_is_rejected_for_peanut_allergy() -> None:
     assert "peanut" in result["error"].casefold()
 
 
-def test_vegan_dish_rules_match_restaurant_search() -> None:
+def test_jain_dish_rules_match_restaurant_search() -> None:
     dish = next(
         dish
         for dish in DISHES.values()
         if dish["veg_type"] == "veg"
-        and any(allergen in {"dairy", "egg"} for allergen in dish["allergens"])
+        and not dish["jain_friendly"]
         and RESTAURANTS[dish["restaurant_id"]]["is_open"]
     )
-    result = add_to_cart(dish["restaurant_id"], dish["id"], diet="vegan")
+    result = add_to_cart(dish["restaurant_id"], dish["id"], diet="jain")
 
     assert "error" in result
-    assert "vegan" in result["error"].casefold()
+    assert "jain" in result["error"].casefold()
 
 
 def test_unknown_restaurant_and_dish_return_error_dicts() -> None:

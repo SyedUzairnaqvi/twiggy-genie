@@ -9,9 +9,8 @@ def _normalise_allergen(value: str) -> str:
     return re.sub(r"[\s-]+", "_", value.casefold().strip())
 
 
-def _qualifies_as_vegan(dish: dict[str, Any]) -> bool:
-    allergens = {_normalise_allergen(allergen) for allergen in dish["allergens"]}
-    return dish["veg_type"] == "veg" and not allergens.intersection({"dairy", "egg"})
+def _qualifies_as_jain(dish: dict[str, Any]) -> bool:
+    return dish["veg_type"] == "veg" and bool(dish["jain_friendly"])
 
 
 def _ranked_ids(restaurant_ids: list[str]) -> list[str]:
@@ -30,19 +29,34 @@ def _matching_ids(result: dict[str, Any]) -> set[str]:
     }
 
 
-def test_vegan_search_returns_only_restaurants_with_vegan_dishes() -> None:
-    results = search_restaurants(diet="vegan")
+def test_jain_search_returns_only_restaurants_with_jain_dishes() -> None:
+    results = search_restaurants(diet="jain")
 
+    assert results
     for result in results:
-        vegan_dishes = [
+        jain_dishes = [
             DISHES[dish_id]
             for dish_id in DISHES_BY_RESTAURANT[result["id"]]
-            if _qualifies_as_vegan(DISHES[dish_id])
+            if _qualifies_as_jain(DISHES[dish_id])
         ]
-        assert vegan_dishes
+        assert jain_dishes
         assert _matching_ids(result).issubset(
-            {dish["id"] for dish in vegan_dishes}
+            {dish["id"] for dish in jain_dishes}
         )
+
+
+def test_eggetarian_search_matches_veg_and_egg_dishes() -> None:
+    results = search_restaurants(diet="eggetarian")
+
+    assert results
+    for result in results:
+        allowed_ids = {
+            dish_id
+            for dish_id in DISHES_BY_RESTAURANT[result["id"]]
+            if DISHES[dish_id]["veg_type"] in {"veg", "egg"}
+        }
+        assert result["matching_dishes"]
+        assert _matching_ids(result).issubset(allowed_ids)
 
 
 def test_veg_search_matches_veg_type() -> None:
@@ -58,17 +72,20 @@ def test_veg_search_matches_veg_type() -> None:
         assert _matching_ids(result).issubset(veg_ids)
 
 
-def test_non_veg_search_matches_only_nonveg_dishes() -> None:
-    results = search_restaurants(diet="non_veg")
+def test_nonveg_search_matches_every_dish() -> None:
+    results = search_restaurants(diet="nonveg")
+    all_open_results = search_restaurants()
 
-    for result in results:
-        non_veg_ids = {
-            dish_id
-            for dish_id in DISHES_BY_RESTAURANT[result["id"]]
-            if DISHES[dish_id]["veg_type"] == "nonveg"
-        }
-        assert result["matching_dishes"]
-        assert _matching_ids(result).issubset(non_veg_ids)
+    assert [result["id"] for result in results] == [
+        result["id"] for result in all_open_results
+    ]
+    for result, expected in zip(results, all_open_results):
+        assert _matching_ids(result) == _matching_ids(expected)
+
+
+def test_removed_diets_match_no_restaurants() -> None:
+    assert search_restaurants(diet="vegan") == []
+    assert search_restaurants(diet="non_veg") == []
 
 
 def test_peanut_allergy_excludes_dishes_by_allergen_field() -> None:

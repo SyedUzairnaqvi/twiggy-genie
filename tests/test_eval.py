@@ -32,7 +32,7 @@ def test_full_body_returns_uuid_token_and_echoed_values(
     response = client.post(
         "/api/eval/token",
         json={
-            "diet": "vegan",
+            "diet": "jain",
             "allergens": ["Tree Nut", "Peanut"],
             "city": "Pune",
             "budget": 450,
@@ -44,7 +44,7 @@ def test_full_body_returns_uuid_token_and_echoed_values(
     assert UUID(result["token"]).version == 4
     assert result["expires_at"] == (issued_at + timedelta(hours=2)).isoformat()
     assert result["session"] == {
-        "diet": "vegan",
+        "diet": "jain",
         "allergens": ["tree_nut", "peanut"],
         "city": "Pune",
         "budget": 450.0,
@@ -81,7 +81,22 @@ def test_unknown_diet_returns_422_with_allowed_values(client: TestClient) -> Non
 
     assert response.status_code == 422
     message = " ".join(error["msg"] for error in response.json()["detail"])
-    assert all(value in message for value in ("veg", "vegan", "non_veg"))
+    assert all(value in message for value in ("veg", "jain", "eggetarian", "nonveg"))
+
+
+@pytest.mark.parametrize("diet", ["veg", "jain", "eggetarian", "nonveg"])
+def test_supported_diets_return_200(client: TestClient, diet: str) -> None:
+    response = client.post("/api/eval/token", json={"diet": diet})
+
+    assert response.status_code == 200
+    assert response.json()["session"]["diet"] == diet
+
+
+@pytest.mark.parametrize("diet", ["vegan", "non_veg"])
+def test_removed_diets_return_422(client: TestClient, diet: str) -> None:
+    response = client.post("/api/eval/token", json={"diet": diet})
+
+    assert response.status_code == 422
 
 
 def test_unknown_city_is_accepted(client: TestClient) -> None:

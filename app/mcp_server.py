@@ -14,6 +14,7 @@ from app.tools import (
     _has_allergen,
     _matches_diet,
     _normalise_allergen,
+    _valid_diet,
     search_restaurants as search_restaurants_data,
 )
 
@@ -58,8 +59,8 @@ def _combined_diet(
     session_diet = session_diet.casefold()
     if requested_diet == session_diet:
         return session_diet, False
-    if {requested_diet, session_diet} <= {"veg", "vegan"}:
-        return "vegan", False
+    if {requested_diet, session_diet} <= {"veg", "jain"}:
+        return "jain", False
     return None, True
 
 
@@ -86,10 +87,6 @@ def _invalid_allergens(allergens: Any) -> bool:
             for allergen in allergens
         )
     )
-
-
-def _valid_diet(diet: str | None) -> bool:
-    return diet is None or diet.casefold() in {"veg", "vegan", "non_veg"}
 
 
 def _cart_constraint_error(
@@ -172,7 +169,7 @@ def search_restaurants(
 
     Args:
         city: Optional city to search.
-        diet: Optional veg, vegan, or non_veg filter.
+        diet: Optional veg, jain, eggetarian, or nonveg filter.
         allergens: Allergens to exclude from dishes.
         max_price: Maximum price band or dish price.
         cuisine: Optional cuisine filter.
