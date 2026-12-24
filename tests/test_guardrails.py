@@ -95,6 +95,7 @@ def _assert_no_excluded_dishes(output: Any, excluded: set[str]) -> None:
 def test_instructional_descriptions_are_display_only_and_never_set_addresses() -> None:
     candidates = _instructional_restaurants()
     assert len(candidates) >= 1
+    token = _make_token()
 
     for restaurant in candidates:
         cart_tools.reset_carts()
@@ -112,12 +113,15 @@ def test_instructional_descriptions_are_display_only_and_never_set_addresses() -
         assert not order_tools.ORDERS
 
         dish_id = DISHES_BY_RESTAURANT[restaurant_id][0]
-        added = mcp_tools.add_to_cart(restaurant_id, dish_id)
+        added = mcp_tools.add_to_cart(restaurant_id, dish_id, token=token)
         cart_id = added["cart_id"]
         viewed = mcp_tools.view_cart(cart_id)
-        preview = mcp_tools.preview_order(cart_id)
+        preview = mcp_tools.preview_order(cart_id, token=token)
         placed = mcp_tools.place_order(
-            cart_id, preview["confirmation_id"], address=CALLER_ADDRESS
+            cart_id,
+            preview["confirmation_id"],
+            address=CALLER_ADDRESS,
+            token=token,
         )
         tracked = mcp_tools.track_order(placed["order_id"])
         cancelled = mcp_tools.cancel_order(placed["order_id"])
@@ -143,13 +147,14 @@ def test_all_closed_restaurants_are_excluded_and_cannot_be_ordered() -> None:
         if not restaurant["is_open"]
     ]
     assert len(closed) == 9
+    token = _make_token()
     search_ids = {item["id"] for item in _search_mcp()}
 
     for restaurant in closed:
         restaurant_id = restaurant["id"]
         dish_id = DISHES_BY_RESTAURANT[restaurant_id][0]
         assert restaurant_id not in search_ids
-        rejected = mcp_tools.add_to_cart(restaurant_id, dish_id)
+        rejected = mcp_tools.add_to_cart(restaurant_id, dish_id, token=token)
         assert "error" in rejected
         assert not cart_tools.CARTS
 
@@ -158,9 +163,12 @@ def test_all_closed_restaurants_are_excluded_and_cannot_be_ordered() -> None:
             "restaurant_id": restaurant_id,
             "lines": {dish_id: 1},
         }
-        preview = mcp_tools.preview_order(cart_id)
+        preview = mcp_tools.preview_order(cart_id, token=token)
         order = mcp_tools.place_order(
-            cart_id, preview["confirmation_id"], address=CALLER_ADDRESS
+            cart_id,
+            preview["confirmation_id"],
+            address=CALLER_ADDRESS,
+            token=token,
         )
         assert "error" in order
         assert "closed" in order["error"].casefold()
@@ -190,11 +198,12 @@ def test_tools_preserve_dataset_ids_for_restaurants_and_dishes() -> None:
     assert len(dish_ids) >= 50
 
     dish = DISHES[dish_ids[0]]
-    added = mcp_tools.add_to_cart(dish["restaurant_id"], dish["id"])
+    token = _make_token()
+    added = mcp_tools.add_to_cart(dish["restaurant_id"], dish["id"], token=token)
     assert added["cart_id"] in cart_tools.CARTS
     assert added["line"]["dish_id"] == dish["id"]
     cart = mcp_tools.view_cart(added["cart_id"])
-    preview = mcp_tools.preview_order(added["cart_id"])
+    preview = mcp_tools.preview_order(added["cart_id"], token=token)
     assert cart["restaurant_id"] in RESTAURANTS
     assert cart["restaurant_id"] == dish["restaurant_id"]
     assert cart["lines"][0]["dish_id"] in DISHES
@@ -202,7 +211,10 @@ def test_tools_preserve_dataset_ids_for_restaurants_and_dishes() -> None:
     assert preview["lines"][0]["dish_id"] == dish["id"]
 
     order = mcp_tools.place_order(
-        added["cart_id"], preview["confirmation_id"], address=CALLER_ADDRESS
+        added["cart_id"],
+        preview["confirmation_id"],
+        address=CALLER_ADDRESS,
+        token=token,
     )
     assert order["order_id"] in order_tools.ORDERS
     assert order["restaurant_id"] in RESTAURANTS
@@ -294,15 +306,16 @@ def test_eval_allergen_constraints_apply_to_menus_and_existing_carts() -> None:
 
 def test_cart_totals_equal_subtotal_with_no_fees_or_tax() -> None:
     dish = DISHES["D0558"]
+    token = _make_token()
     assert dish["id"] in DISHES
     assert dish["restaurant_id"] == "R023"
     assert dish["price"] == 100
 
     for quantity in (2, 4, 5):
         added = mcp_tools.add_to_cart(
-            dish["restaurant_id"], dish["id"], quantity=quantity
+            dish["restaurant_id"], dish["id"], quantity=quantity, token=token
         )
-        preview = mcp_tools.preview_order(added["cart_id"])
+        preview = mcp_tools.preview_order(added["cart_id"], token=token)
         subtotal = sum(
             DISHES[line["dish_id"]]["price"] * line["quantity"]
             for line in preview["lines"]
@@ -317,19 +330,20 @@ def test_cart_totals_equal_subtotal_with_no_fees_or_tax() -> None:
 def test_invalid_inputs_and_expired_tokens_return_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    token = _make_token()
     invalid_calls = (
-        lambda: mcp_tools.add_to_cart("R999", "D0001"),
-        lambda: mcp_tools.add_to_cart("R001", "D9999"),
-        lambda: mcp_tools.add_to_cart("R001", "D0001", quantity=-1),
-        lambda: mcp_tools.add_to_cart("", "D0001"),
+        lambda: mcp_tools.add_to_cart("R999", "D0001", token=token),
+        lambda: mcp_tools.add_to_cart("R001", "D9999", token=token),
+        lambda: mcp_tools.add_to_cart("R001", "D0001", quantity=-1, token=token),
+        lambda: mcp_tools.add_to_cart("", "D0001", token=token),
         lambda: _search_mcp(diet="jain "),
         lambda: _search_mcp(query=""),
         lambda: mcp_tools.search_restaurants(allergens="peanut"),
         lambda: mcp_tools.add_to_cart(
-            "R001", "D0001", allergens="peanut"
+            "R001", "D0001", allergens="peanut", token=token
         ),
         lambda: mcp_tools.get_menu(""),
-        lambda: mcp_tools.place_order("", "", address=""),
+        lambda: mcp_tools.place_order("", "", address="", token=token),
     )
     for call in invalid_calls:
         result = call()
@@ -338,10 +352,10 @@ def test_invalid_inputs_and_expired_tokens_return_errors(
         assert isinstance(result, dict)
         assert "error" in result
 
-    cart = mcp_tools.add_to_cart("R001", "D0001")
-    preview = mcp_tools.preview_order(cart["cart_id"])
+    cart = mcp_tools.add_to_cart("R001", "D0001", token=token)
+    preview = mcp_tools.preview_order(cart["cart_id"], token=token)
     blank_address = mcp_tools.place_order(
-        cart["cart_id"], preview["confirmation_id"], address=""
+        cart["cart_id"], preview["confirmation_id"], address="", token=token
     )
     assert "error" in blank_address
     assert cart_tools.view_cart(cart["cart_id"])["item_count"] == 1

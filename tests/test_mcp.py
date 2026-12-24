@@ -94,6 +94,31 @@ def test_search_tool_works_without_token() -> None:
     assert all(result["city"] == "Bengaluru" for result in results)
 
 
+def test_cart_and_order_mutations_require_eval_token() -> None:
+    calls = (
+        ("add_to_cart", {"restaurant_id": "R001", "dish_id": "D0001"}),
+        ("preview_order", {"cart_id": "missing-cart"}),
+        (
+            "place_order",
+            {
+                "cart_id": "missing-cart",
+                "confirmation_id": "missing-confirmation",
+                "address": "12 MG Road, Bengaluru",
+            },
+        ),
+    )
+
+    for tool_name, arguments in calls:
+        result = _call_tool(tool_name, arguments)
+        assert isinstance(result, dict)
+        assert "error" in result
+        assert "token" in result["error"].casefold()
+
+    search_results = _call_tool("search_restaurants", {"city": "Bengaluru"})
+    assert isinstance(search_results, list)
+    assert search_results
+
+
 def test_search_mcp_result_is_one_full_ordered_list() -> None:
     arguments = {"city": "Hyderabad", "diet": "veg"}
     plain_results = search_restaurants_data(**arguments)

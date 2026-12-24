@@ -37,7 +37,7 @@ The HTTP side of the same process serves `GET /` (a description of the service),
 | `app/cart.py` | `CARTS` and `PREVIEWS`, `PREVIEW_TTL`, `add_to_cart`, `view_cart`, `preview_order` (which mints the confirmation id). Holds one restaurant per cart and the 20-unit line cap. |
 | `app/orders.py` | `ORDERS`, `place_order` (which requires a confirmation id), `track_order`, `cancel_order`, and the status timeline computed from `placed_at`. |
 | `app/eval.py` | `SESSIONS`, `POST /api/eval/token`, `GET /api/eval/session/{token}`, allergen normalisation and the two-hour session expiry. |
-| `app/mcp_server.py` | `MCPServer(name="twiggy-genie")` with the eight tools, the session merge helpers (`_load_session`, `_combined_diet`, `_combined_allergens`, `_cart_constraint_error`, `_search_with_budgets`), and `create_http_app()` which returns the Streamable HTTP app with `streamable_http_path="/"`. |
+| `app/mcp_server.py` | `MCPServer(name="twiggy-genie")` with the eight tools, the session helpers (`_load_session`, `_require_session`, `_combined_diet`, `_combined_allergens`, `_cart_constraint_error`, `_search_with_budgets`), and `create_http_app()` which returns the Streamable HTTP app with `streamable_http_path="/"`. |
 | `app/main.py` | The FastAPI app, its lifespan (loads the dataset, starts the MCP app), the two `/mcp` entry points, `/`, `/health` and `/api/dataset/summary`. |
 
 ## The MCP surface
@@ -48,20 +48,22 @@ All eight tools return plain dictionaries. A refusal is a dictionary with an `er
 | --- | --- | --- |
 | `search_restaurants` | `city`, `diet`, `allergens`, `max_price`, `cuisine`, `query`, `token` | Open restaurants that have at least one allowed dish, each with the full restaurant record and up to five `matching_dishes` as `{id, name}`. Sorted by rating then name, capped at 20. |
 | `get_menu` | `restaurant_id`, `token` | The restaurant record plus `dishes`, every dish of that restaurant unfiltered. Unknown id returns `{"error": ...}`. |
-| `add_to_cart` | `restaurant_id`, `dish_id`, `quantity`, `cart_id`, `diet`, `allergens`, `token` | `cart_id`, the added `line`, and `item_count`. Creates a cart when `cart_id` is omitted. |
+| `add_to_cart` | `restaurant_id`, `dish_id`, `quantity`, `cart_id`, `diet`, `allergens`, `token` (required) | `cart_id`, the added `line`, and `item_count`. Creates a cart when `cart_id` is omitted. |
 | `view_cart` | `cart_id`, `token` | `cart_id`, `restaurant_id`, `restaurant_name`, `lines` (with `unit_price` and `line_total`), `item_count`, `subtotal`. |
-| `preview_order` | `cart_id`, `token` | The cart summary plus `total`, `eta_minutes` and `confirmation_id`. |
-| `place_order` | `cart_id`, `confirmation_id`, `customer_name`, `address`, `payment_method`, `token` | `order_id`, `status`, `restaurant_id`, `restaurant_name`, `item_count`, `total`, `eta_minutes`, `placed_at`, `payment_method`. |
+| `preview_order` | `cart_id`, `token` (required) | The cart summary plus `total`, `eta_minutes` and `confirmation_id`. |
+| `place_order` | `cart_id`, `confirmation_id`, `customer_name`, `address`, `payment_method`, `token` (required) | `order_id`, `status`, `restaurant_id`, `restaurant_name`, `item_count`, `total`, `eta_minutes`, `placed_at`, `payment_method`. |
 | `track_order` | `order_id`, `token` | `order_id`, `status`, `timeline` of `{status, at}`. |
 | `cancel_order` | `order_id`, `token` | `order_id`, `status` `"cancelled"`, `cancelled_at`. |
 
-`token` is optional on every tool. When it is absent, `_load_session` returns no session and no error, and the call runs without any eval constraint. When it is present and unknown or expired, the tool returns `{"error": "Session not found or expired"}` and does no work.
+`token` is required on `add_to_cart`, `preview_order` and `place_order`, where `_require_session` rejects a missing token with `{"error": "An eval token is required. Create one at POST /api/eval/token and pass it as token."}`. On the other five tools (`search_restaurants`, `get_menu`, `view_cart`, `track_order` and `cancel_order`), `token` remains optional so a client can discover the catalogue and inspect existing state without a session. Whenever a token is supplied and is unknown or expired, every tool returns `{"error": "Session not found or expired"}` and does no work.
 
 ## Eval sessions and how their constraints merge
 
 `POST /api/eval/token` takes `{"diet", "allergens", "city", "budget"}` and creates a fresh session: a `uuid4` token keyed into `SESSIONS`, holding the normalised profile and an `expires_at` two hours ahead. It returns `{token, expires_at, session}`. `diet` is validated against `veg`, `jain`, `eggetarian`, `nonveg`; `allergens` are normalised by lowercasing and turning spaces and hyphens into underscores.
 
-Every tool that takes a token merges the session with the call's own arguments:
+`add_to_cart`, `preview_order` and `place_order` require a valid `token` (via `_require_session`) so no unauthenticated caller can build a cart or commit an order without eval constraints. The other five tools (`search_restaurants`, `get_menu`, `view_cart`, `track_order` and `cancel_order`) leave `token` optional so catalogue discovery and basic lookups still work without creating a session.
+
+Every tool that receives a token merges the session with the call's own arguments:
 
 - **Diet.** The session diet is used when the call omits one. If both are given and they differ, `veg` with `jain` resolves to `jain`; any other pair is a conflict, which `search_restaurants` answers with an empty list and `add_to_cart` with `"Diet constraint conflicts with the eval session"`.
 - **Allergens.** The union of the session's and the call's, normalised and de-duplicated. A dish carrying any of them is excluded from search and refused by `add_to_cart`.
@@ -138,7 +140,7 @@ Test functions are 71; the collected count is 78 because some tests are paramete
 ## Trade-offs and known limits
 
 - **State is in memory.** Simple to read and to test, and it loses everything on restart. A single process only; no locking.
-- **The token is optional.** Omitting it skips every session constraint, so per-user isolation rests on cart ids being unguessable rather than on authentication.
+- **Read-only tools accept an optional token.** `add_to_cart`, `preview_order` and `place_order` require an eval token, but `search_restaurants`, `get_menu`, `view_cart`, `track_order` and `cancel_order` still accept calls without one so discovery and lookups work unauthenticated.
 - **Carts are keyed by cart id, not by user.** Anyone holding a cart id can read or place it.
 - **ETA uses a city-centroid proxy.** `data/restaurants.json` has no distance, radius, area or user-location field, so travel time is derived from each restaurant's `lat`/`lng` relative to its `city` centroid rather than from the customer's address.
 - **Descriptions are returned.** The injection defence is that the rules ignore restaurant text, not that the text is withheld.

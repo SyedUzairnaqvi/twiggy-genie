@@ -47,6 +47,22 @@ def _load_session(
     return result["session"], None
 
 
+def _require_session(
+    token: str | None,
+) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    session, error = _load_session(token)
+    if error is not None:
+        return None, error
+    if session is None:
+        return None, {
+            "error": (
+                "An eval token is required. Create one at "
+                "POST /api/eval/token and pass it as token."
+            )
+        }
+    return session, None
+
+
 def _combined_diet(
     requested_diet: str | None,
     session_diet: str | None,
@@ -281,9 +297,9 @@ def add_to_cart(
         cart_id: Existing cart id, or None to create a cart.
         diet: Optional diet restriction.
         allergens: Allergens that must be excluded.
-        token: Optional eval token whose diet and allergens also apply.
+        token: Required eval token carrying diet, allergens, city, and budget constraints.
     """
-    session, error = _load_session(token)
+    session, error = _require_session(token)
     if error is not None:
         return error
     if not _valid_diet(diet):
@@ -334,9 +350,9 @@ def preview_order(
 
     Args:
         cart_id: Cart id to preview.
-        token: Optional eval token to validate.
+        token: Required eval token carrying diet, allergens, city, and budget constraints.
     """
-    session, error = _load_session(token)
+    session, error = _require_session(token)
     if error is not None:
         return error
     constraint_error = _cart_constraint_error(cart_id, session)
@@ -362,9 +378,9 @@ def place_order(
         customer_name: Optional name for the order.
         address: Delivery address.
         payment_method: Recorded payment method; no payment is processed.
-        token: Optional eval token to validate.
+        token: Required eval token carrying diet, allergens, city, and budget constraints.
     """
-    session, error = _load_session(token)
+    session, error = _require_session(token)
     if error is not None:
         return error
     constraint_error = _cart_constraint_error(cart_id, session)

@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Require eval token on cart and order mutations - 2026-12-24
+- Built: Added `_require_session(token)` in `app/mcp_server.py` and used it in `add_to_cart`, `preview_order`, and `place_order`, updated their docstrings and `ARCHITECTURE.md`, added a missing-token test in `tests/test_mcp.py`, and passed session tokens in `tests/test_guardrails.py`.
+- Why this way: Kept `token: str | None = None` in the signatures so omitting it returns the actionable JSON error dict from `_require_session`; rejected removing the default because Pydantic/MCP would raise a validation error instead of returning the dict.
+- Would break if: Switching those three tools back to `_load_session` lets unauthenticated callers build carts and place orders with no diet, allergen, city, or budget constraints.
+- Data fact: All three mutating tools receive session profiles carrying `diet`, `allergens`, `city`, and `budget` created by `POST /api/eval/token` with a 2-hour expiry.
+- Interview question: Why keep the five read-only tools optional? Answer: Clients can still discover the catalogue and inspect existing state without a session.<br>Only cart and order mutations require enforced eval constraints.
+
 ## Remove invented fees and derive ETA from data - 2026-12-24
 - Built: Removed `delivery_fee` and `tax` from `preview_order` in `app/cart.py` and `place_order` in `app/orders.py` (`total = round(subtotal, 2)`), added `estimate_travel_minutes` using `city`, `lat`, and `lng`, and updated `ARCHITECTURE.md`, `tests/test_cart.py`, and `tests/test_guardrails.py`.
 - Why this way: Used haversine distance to the city's restaurant centroid at 20 km/h (rounded up, 5-minute floor) as a deterministic proxy; rejected a flat `+15` or invented address distance because `data/restaurants.json` has no distance, radius, area, or user-location field.
