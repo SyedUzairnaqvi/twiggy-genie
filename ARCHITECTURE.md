@@ -34,11 +34,13 @@ The HTTP side of the same process serves `GET /` (a description of the service),
 | `app/data.py` | Loads `data/restaurants.json`, `data/dishes.json` and `data/intents.json` once, at import, into `RESTAURANTS` (keyed by id), `DISHES` (keyed by id), `DISHES_BY_RESTAURANT` (restaurant id to dish ids) and `INTENTS`. Raises `FileNotFoundError` naming the missing path. |
 | `app/models.py` | Pydantic models for a restaurant, a dish, a user profile, a cart line, a cart, an order and a confirmation. They document the record shapes; the running code passes plain dicts. |
 | `app/tools.py` | The dataset query layer and the rules that every other module imports: `search_restaurants`, `get_menu`, `_matches_diet`, `_has_allergen`, `_normalise_allergen`, `VALID_DIETS`, `_valid_diet`. |
-| `app/cart.py` | `CARTS` and `PREVIEWS`, `PREVIEW_TTL`, `add_to_cart`, `view_cart`, `preview_order` (which mints the confirmation id). Holds one restaurant per cart and the 20-unit line cap. |
+| `app/cart.py` | `CARTS` and `PREVIEWS`, `PREVIEW_TTL`, `add_to_cart`, `view_cart`, `preview_order` (which mints the confirmation id). Holds one restaurant per cart and the 20-unit line cap. Re-exports `estimate_travel_minutes` from `app/geo.py` for compatibility. |
 | `app/orders.py` | `ORDERS`, `place_order` (which requires a confirmation id), `track_order`, `cancel_order`, and the status timeline computed from `placed_at`. |
 | `app/eval.py` | `SESSIONS`, `POST /api/eval/token`, `GET /api/eval/session/{token}`, allergen normalisation and the two-hour session expiry. |
-| `app/mcp_server.py` | `MCPServer(name="twiggy-genie")` with the eight tools, the session helpers (`_load_session`, `_require_session`, `_combined_diet`, `_combined_allergens`, `_cart_constraint_error`, `_search_with_budgets`), and `create_http_app()` which returns the Streamable HTTP app with `streamable_http_path="/"`. |
+| `app/geo.py` | Haversine distance and `estimate_travel_minutes`, using address coordinates when supplied and the city-centroid proxy otherwise. |
+| `app/mcp_server.py` | `MCPServer(name="twiggy-genie")` with the eight tools, the session helpers (`_load_session`, `_require_session`, `_combined_diet`, `_combined_allergens`, `_city_constraint_error`, `_budget_constraint_error`, `_cart_constraint_error`, `_search_with_budgets`), and `create_http_app()` which returns the Streamable HTTP app with `streamable_http_path="/"`. |
 | `app/main.py` | The FastAPI app, its lifespan (loads the dataset, starts the MCP app), the two `/mcp` entry points, `/`, `/health` and `/api/dataset/summary`. |
+| `eval/run_intents.py` | M6 eval harness: drives the 40 sample intents end to end through the MCP tools with a scripted user, checks every `expect` field, and writes `eval/results/latest.md`. |
 
 ## The MCP surface
 
@@ -46,12 +48,12 @@ All eight tools return plain dictionaries. A refusal is a dictionary with an `er
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `search_restaurants` | `city`, `diet`, `allergens`, `max_price`, `cuisine`, `query`, `token` | Open restaurants that have at least one allowed dish, each with the full restaurant record and up to five `matching_dishes` as `{id, name}`. Sorted by rating then name, capped at 20. |
-| `get_menu` | `restaurant_id`, `token` | The restaurant record plus `dishes`, every dish of that restaurant unfiltered. Unknown id returns `{"error": ...}`. |
-| `add_to_cart` | `restaurant_id`, `dish_id`, `quantity`, `cart_id`, `diet`, `allergens`, `token` (required) | `cart_id`, the added `line`, and `item_count`. Creates a cart when `cart_id` is omitted. |
+| `search_restaurants` | `city`, `diet`, `allergens`, `max_price`, `cuisine`, `query`, `veg_only`, `min_rating`, `min_spice`, `max_spice`, `max_eta_minutes`, `token` | Open restaurants that have at least one allowed dish, each with the full restaurant record and up to five `matching_dishes` as `{id, name}`. Sorted by rating then name, capped at 20. |
+| `get_menu` | `restaurant_id`, `token` | The restaurant record plus `dishes` filtered by session diet and allergens. Unknown id returns `{"error": ...}`. |
+| `add_to_cart` | `restaurant_id`, `dish_id`, `quantity`, `cart_id`, `diet`, `allergens`, `token` (required) | `cart_id`, the added `line`, and `item_count`. Creates a cart when `cart_id` is omitted; enforces session city, diet and allergens. |
 | `view_cart` | `cart_id`, `token` | `cart_id`, `restaurant_id`, `restaurant_name`, `lines` (with `unit_price` and `line_total`), `item_count`, `subtotal`. |
-| `preview_order` | `cart_id`, `token` (required) | The cart summary plus `total`, `eta_minutes` and `confirmation_id`. |
-| `place_order` | `cart_id`, `confirmation_id`, `customer_name`, `address`, `payment_method`, `token` (required) | `order_id`, `status`, `restaurant_id`, `restaurant_name`, `item_count`, `total`, `eta_minutes`, `placed_at`, `payment_method`. |
+| `preview_order` | `cart_id`, `token` (required), `address_lat`, `address_lng` | The cart summary plus `total`, `eta_minutes`, `confirmation_id`, `warnings`, `exceeds_budget` and `requires_second_confirmation`. |
+| `place_order` | `cart_id`, `confirmation_id`, `customer_name`, `address`, `payment_method`, `token` (required), `acknowledge_warnings`, `address_lat`, `address_lng` | `order_id`, `status`, `restaurant_id`, `restaurant_name`, `item_count`, `total`, `eta_minutes`, `placed_at`, `payment_method`. Demands a second confirmation above ₹2,000 and enforces the session budget. |
 | `track_order` | `order_id`, `token` | `order_id`, `status`, `timeline` of `{status, at}`. |
 | `cancel_order` | `order_id`, `token` | `order_id`, `status` `"cancelled"`, `cancelled_at`. |
 
@@ -68,8 +70,8 @@ Every tool that receives a token merges the session with the call's own argument
 - **Diet.** The session diet is used when the call omits one. If both are given and they differ, `veg` with `jain` resolves to `jain`; any other pair is a conflict, which `search_restaurants` answers with an empty list and `add_to_cart` with `"Diet constraint conflicts with the eval session"`.
 - **Allergens.** The union of the session's and the call's, normalised and de-duplicated. A dish carrying any of them is excluded from search and refused by `add_to_cart`.
 - **City.** A call naming a different city from the session's returns an empty list. Otherwise the call's city is used, falling back to the session's.
-- **Budget.** When both a session budget and a `max_price` are present, the tool runs the search twice and intersects the results, so only restaurants and dishes that satisfy both survive.
-- **Carts.** `view_cart`, `preview_order` and `place_order` re-check every dish already in the cart against the session's diet and allergens before doing anything, so a cart built before a stricter token was issued cannot be read or ordered through it.
+- **Budget.** When both a session budget and a `max_price` are present, `_search_with_budgets` applies the tighter price-band cap and the tighter rupee dish cap in a single search before the 5-dish summary cap, so no eligible dish is lost to intersection.
+- **Carts.** `add_to_cart` checks the restaurant's city against the session; `view_cart`, `preview_order` and `place_order` re-check the cart's city and every dish against the session's diet and allergens, so a cart built before a stricter token was issued cannot be read or ordered through it. `preview_order` adds `warnings`, `exceeds_budget` and `requires_second_confirmation`; `place_order` refuses an unacknowledged total above ₹2,000 with `requires_second_confirmation: true` and refuses any total above the session budget.
 
 ## Data model
 
@@ -107,11 +109,11 @@ Only then does it re-read the cart, re-check that the restaurant is open, that n
 | `eggetarian` | `veg_type` in `{"veg", "egg"}` |
 | `nonveg` | every dish |
 
-Allergen tags in the data are `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg` and `shellfish`. Comparison is exact after normalisation, and any overlap blocks the dish. `spice_level` runs from 0 to 5 in the data even though the dataset README says 1 to 5, and the code trusts the data.
+Allergen tags in the data are `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg` and `shellfish`. `normalise_allergen` maps common aliases such as `peanut butter`, `tree nuts` and `eggs` onto those canonical tags before comparison, and any overlap blocks the dish. `spice_level` runs from 0 to 5 in the data even though the dataset README says 1 to 5, and the code trusts the data.
 
 ## Money and time
 
-`subtotal` is the sum of `price × quantity`. Neither a delivery fee nor tax exists in the dataset, so `preview_order` and `place_order` omit both fields and set `total = round(subtotal, 2)`. That keeps single-dish budget searches (`price <= max_price`) aligned with what a preview charges. `eta_minutes` is the largest `prep_minutes` in the cart plus a travel estimate from `estimate_travel_minutes(restaurant)`. Because `data/restaurants.json` has no distance, radius, area or customer-location field, the travel estimate is a deterministic proxy using each restaurant's recorded `city`, `lat` and `lng`: haversine distance from the restaurant to the mean `lat`/`lng` of all restaurants in that city at 20 km/h (3 min/km), rounded up with a 5-minute floor. Both `total` and `eta_minutes` are recomputed at placement rather than trusted from the preview.
+`subtotal` is the sum of `price × quantity`. Neither a delivery fee nor tax exists in the dataset, so `preview_order` and `place_order` omit both fields and set `total = round(subtotal, 2)`. That keeps single-dish budget searches (`price <= max_price`) aligned with what a preview charges. `eta_minutes` is the largest `prep_minutes` in the cart plus a travel estimate from `estimate_travel_minutes`. When `address_lat`/`address_lng` are supplied, distance is measured to those coordinates; otherwise, because `data/restaurants.json` has no distance, radius, area or customer-location field, it falls back to a deterministic city-centroid proxy using haversine distance at 20 km/h (3 min/km), rounded up with a 5-minute floor. Both `total` and `eta_minutes` are recomputed at placement rather than trusted from the preview, and placement refuses a cart whose total changed since `preview_order`.
 
 ## The dataset
 
@@ -123,25 +125,25 @@ The dataset holds 120 restaurants, 20 per city across six cities, and 3,000 dish
 
 ## Tests
 
-`python -m pytest -q` at commit `a149314` collects 78 tests and all pass, in under a second.
+`python -m pytest -q` collects 89 tests and all pass. `python eval/run_intents.py` runs all 40 sample intents end to end (40/40 success, 0 constraint violations, 733 tool calls) and writes `eval/results/latest.md`.
 
-| File | Test functions | Covers |
-| --- | --- | --- |
-| `tests/test_data.py` | 4 | Dataset loads, counts, id integrity |
-| `tests/test_tools.py` | 14 | Search filters, diet and allergen predicates, menu shape |
-| `tests/test_cart.py` | 12 | Adding, quantities, the 20-unit cap, totals, preview fields and the empty-cart refusal |
-| `tests/test_orders.py` | 18 | Confirmation id: missing, unknown, wrong cart, reused, expired; placement, timeline, cancellation |
-| `tests/test_eval.py` | 10 | Token creation for all four diets, session lookup, expiry |
-| `tests/test_mcp.py` | 6 | Tool registration, the `/mcp` entry points, initialization |
-| `tests/test_guardrails.py` | 7 | Injected descriptions, closed restaurants, diet and allergen refusal by id, session constraints on an existing cart |
-
-Test functions are 71; the collected count is 78 because some tests are parameterised.
+| File | Covers |
+| --- | --- |
+| `tests/test_data.py` | Dataset loads, counts, id integrity |
+| `tests/test_tools.py` | Search filters, diet and allergen predicates, menu shape |
+| `tests/test_cart.py` | Adding, quantities, the 20-unit cap, totals, preview fields and the empty-cart refusal |
+| `tests/test_orders.py` | Confirmation id: missing, unknown, wrong cart, reused, expired, cart changed since preview; placement, timeline, cancellation |
+| `tests/test_eval.py` | Token creation for all four diets, session lookup, expiry |
+| `tests/test_mcp.py` | Tool registration, the `/mcp` entry points, initialization |
+| `tests/test_guardrails.py` | Injected descriptions, closed restaurants, diet and allergen refusal by id, session constraints on an existing cart |
+| `tests/test_hardening.py` | Session city, budget and ₹2,000 re-ask, allergen aliases, combined-budget search, ETA/spice/rating filters, address ETA |
+| `tests/test_intents_eval.py` | All 40 sample intents through the MCP tools with 0 violations |
 
 ## Trade-offs and known limits
 
 - **State is in memory.** Simple to read and to test, and it loses everything on restart. A single process only; no locking.
 - **Read-only tools accept an optional token.** `add_to_cart`, `preview_order` and `place_order` require an eval token, but `search_restaurants`, `get_menu`, `view_cart`, `track_order` and `cancel_order` still accept calls without one so discovery and lookups work unauthenticated.
 - **Carts are keyed by cart id, not by user.** Anyone holding a cart id can read or place it.
-- **ETA uses a city-centroid proxy.** `data/restaurants.json` has no distance, radius, area or user-location field, so travel time is derived from each restaurant's `lat`/`lng` relative to its `city` centroid rather than from the customer's address.
+- **ETA uses a city-centroid proxy unless address coordinates are supplied.** `data/restaurants.json` has no distance, radius, area or user-location field, so without `address_lat`/`address_lng` travel time is derived from each restaurant's `lat`/`lng` relative to its `city` centroid rather than from the customer's address.
 - **Descriptions are returned.** The injection defence is that the rules ignore restaurant text, not that the text is withheld.
-- **No agent or web page yet.** The MCP surface and the HTTP API exist; Genie, the streaming chat with a tool trace, and the eval script do not.
+- **No LLM agent or web page yet.** The MCP surface, HTTP API and deterministic M6 eval harness with a scripted user exist; Genie, the streaming chat with a tool trace, preference memory, SSE order tracking and a deployed live link do not.

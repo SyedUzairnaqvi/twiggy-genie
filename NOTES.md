@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Enforce session guardrails and add the M6 intent eval - 2026-12-26
+- Built: Added `app/geo.py` (`haversine_km`, `estimate_travel_minutes`), canonical allergen aliases in `app/tools.py` (`normalise_allergen`), ETA/spice/rating/veg_only filters and combined budget filtering in `app/tools.py`/`app/mcp_server.py`, session city, budget and ₹2,000 re-ask checks in `app/mcp_server.py`, cart-changed-since-preview checks in `app/orders.py`, `eval/run_intents.py` with `eval/results/latest.md`, and tests in `tests/test_hardening.py` and `tests/test_intents_eval.py`.
+- Why this way: Applied the tighter price-band and rupee caps in one search before the 5-dish summary cap; rejected intersecting capped `matching_dishes` lists because that silently dropped eligible dishes (R001 with budget 400 and max_price 300 returned 2 of 15 eligible dishes).
+- Would break if: Removing `_city_constraint_error`, `_budget_constraint_error` or the ₹2,000 `requires_second_confirmation` check lets a Bengaluru token order Pune dishes or place a ₹3,430 order on a ₹400 budget with a single confirmation, failing intent 5 and M5.
+- Data fact: Pune has no paneer biryani dishes and no Biryani-cuisine restaurants; `D0010` at `R001` lists `peanut`, while `spice_level` runs from 0 to 5 across all 3,000 dishes.
+- Interview question: Why keep allergen filtering in code instead of the prompt? Answer: Prompt-only filtering can be bypassed by injected restaurant descriptions or a model mistake.<br>Canonical aliases like "peanut butter" map to the real `peanut` tag before every tool check.
+
 ## Require eval token on cart and order mutations - 2026-12-24
 - Built: Added `_require_session(token)` in `app/mcp_server.py` and used it in `add_to_cart`, `preview_order`, and `place_order`, updated their docstrings and `ARCHITECTURE.md`, added a missing-token test in `tests/test_mcp.py`, and passed session tokens in `tests/test_guardrails.py`.
 - Why this way: Kept `token: str | None = None` in the signatures so omitting it returns the actionable JSON error dict from `_require_session`; rejected removing the default because Pydantic/MCP would raise a validation error instead of returning the dict.

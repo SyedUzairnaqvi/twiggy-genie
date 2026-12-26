@@ -13,14 +13,15 @@ from app.eval import get_eval_session
 from app.tools import (
     _has_allergen,
     _matches_diet,
-    _normalise_allergen,
     _valid_diet,
+    normalise_allergen,
     search_restaurants as search_restaurants_data,
 )
 
 
 mcp = MCPServer(name="twiggy-genie")
 SearchResults = list[dict[str, Any]] | dict[str, str]
+HIGH_VALUE_THRESHOLD = 2000
 
 
 def _search_tool_result(result: SearchResults) -> CallToolResult:
@@ -88,7 +89,7 @@ def _combined_allergens(
     seen: set[str] = set()
     values = (session or {}).get("allergens", []) + (allergens or [])
     for allergen in values:
-        normalized = _normalise_allergen(allergen)
+        normalized = normalise_allergen(allergen)
         if normalized not in seen:
             combined.append(normalized)
             seen.add(normalized)
@@ -105,6 +106,40 @@ def _invalid_allergens(allergens: Any) -> bool:
     )
 
 
+def _city_constraint_error(
+    session: dict[str, Any] | None,
+    restaurant_id: str,
+) -> dict[str, str] | None:
+    session_city = (session or {}).get("city")
+    restaurant = RESTAURANTS.get(restaurant_id)
+    if session_city is None or restaurant is None:
+        return None
+    if session_city.casefold() != restaurant["city"].casefold():
+        return {
+            "error": (
+                f"Restaurant {restaurant_id} is in {restaurant['city']}, "
+                f"outside the session city {session_city}"
+            )
+        }
+    return None
+
+
+def _budget_constraint_error(
+    session: dict[str, Any] | None,
+    total: int | float,
+) -> dict[str, Any] | None:
+    budget = (session or {}).get("budget")
+    if budget is None or total <= budget:
+        return None
+    return {
+        "error": (
+            f"Order total {total} exceeds the session budget {budget}"
+        ),
+        "total": total,
+        "budget": budget,
+    }
+
+
 def _cart_constraint_error(
     cart_id: str,
     session: dict[str, Any] | None,
@@ -112,6 +147,10 @@ def _cart_constraint_error(
     cart = cart_tools.CARTS.get(cart_id)
     if cart is None or session is None:
         return None
+
+    city_error = _city_constraint_error(session, cart["restaurant_id"])
+    if city_error is not None:
+        return city_error
 
     for dish_id in cart["lines"]:
         dish = DISHES[dish_id]
@@ -137,38 +176,19 @@ def _search_with_budgets(
     if not budgets:
         return search_restaurants_data(**arguments)
 
-    searches = [
-        search_restaurants_data(**arguments, max_price=budget)
-        for budget in budgets
-    ]
-    if len(searches) == 1:
-        return searches[0]
+    band_budgets = [budget for budget in budgets if budget in (1, 2, 3)]
+    dish_budgets = [budget for budget in budgets if budget not in (1, 2, 3)]
+    return search_restaurants_data(
+        **arguments,
+        max_price_band=min(band_budgets) if band_budgets else None,
+        max_dish_price=min(dish_budgets) if dish_budgets else None,
+    )
 
-    result_maps = [
-        {result["id"]: result for result in search} for search in searches[1:]
-    ]
-    intersection: list[dict[str, Any]] = []
-    for result in searches[0]:
-        other_results = [result_map.get(result["id"]) for result_map in result_maps]
-        if any(other is None for other in other_results):
-            continue
-        matching_dish_ids = {dish["id"] for dish in result["matching_dishes"]}
-        for other in other_results:
-            matching_dish_ids.intersection_update(
-                dish["id"] for dish in other["matching_dishes"]
-            )
-        if matching_dish_ids:
-            intersection.append(
-                {
-                    **result,
-                    "matching_dishes": [
-                        dish
-                        for dish in result["matching_dishes"]
-                        if dish["id"] in matching_dish_ids
-                    ],
-                }
-            )
-    return intersection
+
+def _valid_optional_number(value: Any, minimum: float = 0) -> bool:
+    if value is None or isinstance(value, bool):
+        return True
+    return isinstance(value, (int, float)) and value >= minimum
 
 
 @mcp.tool()
@@ -179,6 +199,11 @@ def search_restaurants(
     max_price: int | float | None = None,
     cuisine: str | None = None,
     query: str | None = None,
+    veg_only: bool = False,
+    min_rating: float | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    max_eta_minutes: int | float | None = None,
     token: str | None = None,
 ) -> Annotated[CallToolResult, SearchResults]:
     """Search open restaurants using location, diet, allergies, and budget.
@@ -187,9 +212,14 @@ def search_restaurants(
         city: Optional city to search.
         diet: Optional veg, jain, eggetarian, or nonveg filter.
         allergens: Allergens to exclude from dishes.
-        max_price: Maximum price band or dish price.
+        max_price: Maximum price band (1-3) or dish price in rupees.
         cuisine: Optional cuisine filter.
         query: Optional restaurant, cuisine, or dish text.
+        veg_only: Restrict results to vegetarian dishes.
+        min_rating: Minimum restaurant rating.
+        min_spice: Minimum dish spice level (0-5).
+        max_spice: Maximum dish spice level (0-5).
+        max_eta_minutes: Maximum delivery ETA in minutes.
         token: Optional eval token whose constraints also apply.
     """
     session, error = _load_session(token)
@@ -208,6 +238,25 @@ def search_restaurants(
         return _search_tool_result(
             {"error": "Search filters must not be empty strings"}
         )
+    if not all(
+        _valid_optional_number(value)
+        for value in (max_price, min_rating, min_spice, max_spice, max_eta_minutes)
+    ):
+        return _search_tool_result({"error": "Numeric filters must be non-negative"})
+    if min_spice is not None and min_spice > 5:
+        return _search_tool_result({"error": "Spice levels range from 0 to 5"})
+    if max_spice is not None and max_spice > 5:
+        return _search_tool_result({"error": "Spice levels range from 0 to 5"})
+    if min_spice is not None and max_spice is not None and min_spice > max_spice:
+        return _search_tool_result({"error": "min_spice cannot exceed max_spice"})
+
+    extra_filters = {
+        "veg_only": veg_only,
+        "min_rating": min_rating,
+        "min_spice": min_spice,
+        "max_spice": max_spice,
+        "max_eta_minutes": max_eta_minutes,
+    }
     if session is None:
         return _search_tool_result(
             search_restaurants_data(
@@ -217,6 +266,7 @@ def search_restaurants(
                 max_price=max_price,
                 cuisine=cuisine,
                 query=query,
+                **extra_filters,
             )
         )
 
@@ -241,6 +291,7 @@ def search_restaurants(
                 "allergens": _combined_allergens(allergens, session),
                 "cuisine": cuisine,
                 "query": query,
+                **extra_filters,
             },
             session["budget"],
             max_price,
@@ -302,6 +353,9 @@ def add_to_cart(
     session, error = _require_session(token)
     if error is not None:
         return error
+    city_error = _city_constraint_error(session, restaurant_id)
+    if city_error is not None:
+        return city_error
     if not _valid_diet(diet):
         return {"error": f"Unsupported diet: {diet}"}
     if _invalid_allergens(allergens):
@@ -345,12 +399,16 @@ def view_cart(
 def preview_order(
     cart_id: str,
     token: str | None = None,
+    address_lat: float | None = None,
+    address_lng: float | None = None,
 ) -> dict[str, Any]:
     """Preview cart totals and estimated delivery time.
 
     Args:
         cart_id: Cart id to preview.
         token: Required eval token carrying diet, allergens, city, and budget constraints.
+        address_lat: Optional address latitude for ETA.
+        address_lng: Optional address longitude for ETA.
     """
     session, error = _require_session(token)
     if error is not None:
@@ -358,7 +416,27 @@ def preview_order(
     constraint_error = _cart_constraint_error(cart_id, session)
     if constraint_error is not None:
         return constraint_error
-    return cart_tools.preview_order(cart_id)
+    preview = cart_tools.preview_order(cart_id, address_lat, address_lng)
+    if "error" in preview:
+        return preview
+
+    warnings: list[str] = []
+    budget = (session or {}).get("budget")
+    exceeds_budget = budget is not None and preview["total"] > budget
+    if exceeds_budget:
+        warnings.append(f"Total {preview['total']} exceeds session budget {budget}")
+    requires_second_confirmation = preview["total"] > HIGH_VALUE_THRESHOLD
+    if requires_second_confirmation:
+        warnings.append(
+            f"Total {preview['total']} exceeds {HIGH_VALUE_THRESHOLD}; "
+            "ask the user to confirm again before placing"
+        )
+    return {
+        **preview,
+        "warnings": warnings,
+        "exceeds_budget": exceeds_budget,
+        "requires_second_confirmation": requires_second_confirmation,
+    }
 
 
 @mcp.tool()
@@ -369,6 +447,9 @@ def place_order(
     address: str | None = None,
     payment_method: str = "cod",
     token: str | None = None,
+    acknowledge_warnings: bool = False,
+    address_lat: float | None = None,
+    address_lng: float | None = None,
 ) -> dict[str, Any]:
     """Place an order from a previewed cart using a single-use confirmation_id.
 
@@ -379,6 +460,9 @@ def place_order(
         address: Delivery address.
         payment_method: Recorded payment method; no payment is processed.
         token: Required eval token carrying diet, allergens, city, and budget constraints.
+        acknowledge_warnings: Second explicit confirmation for orders above 2000.
+        address_lat: Optional address latitude for ETA.
+        address_lng: Optional address longitude for ETA.
     """
     session, error = _require_session(token)
     if error is not None:
@@ -386,12 +470,32 @@ def place_order(
     constraint_error = _cart_constraint_error(cart_id, session)
     if constraint_error is not None:
         return constraint_error
+
+    cart_summary = cart_tools.view_cart(cart_id)
+    if "error" in cart_summary:
+        return cart_summary
+    total = round(cart_summary["subtotal"], 2)
+    if total > HIGH_VALUE_THRESHOLD and not acknowledge_warnings:
+        return {
+            "error": (
+                f"Total {total} exceeds {HIGH_VALUE_THRESHOLD}; "
+                "ask the user to confirm again before placing"
+            ),
+            "requires_second_confirmation": True,
+            "total": total,
+        }
+    budget_error = _budget_constraint_error(session, total)
+    if budget_error is not None:
+        return budget_error
+
     return order_tools.place_order(
         cart_id,
         confirmation_id,
         customer_name=customer_name,
         address=address,
         payment_method=payment_method,
+        address_lat=address_lat,
+        address_lng=address_lng,
     )
 
 

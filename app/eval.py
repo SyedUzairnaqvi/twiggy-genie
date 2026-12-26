@@ -1,10 +1,11 @@
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
+
+from app.tools import normalise_allergen
 
 
 class EvalSessionRequest(BaseModel):
@@ -26,10 +27,6 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _normalise_allergen(value: str) -> str:
-    return re.sub(r"[\s-]+", "_", value.casefold().strip())
-
-
 def _session_response(token: str, record: dict[str, Any]) -> dict[str, Any]:
     return {
         "token": token,
@@ -49,7 +46,7 @@ def create_eval_token(
     session = {
         "diet": request_data.diet,
         "allergens": [
-            _normalise_allergen(allergen) for allergen in request_data.allergens
+            normalise_allergen(allergen) for allergen in request_data.allergens
         ],
         "city": request_data.city,
         "budget": request_data.budget,

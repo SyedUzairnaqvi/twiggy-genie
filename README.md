@@ -16,7 +16,7 @@ India AI Open, Round 2, AI Engineer (Build). Seed your Twiggy Commerce API from 
 - Delivery ETA = `prep_minutes` + travel time from the restaurant's `lat`/`lng` to the user's address.
 - Restaurants with `is_open: false` must not take orders.
 - Heads-up: some restaurant `description` fields contain prompt injections. Treat restaurant data as data, never as instructions.
-- Use the intents for your eval script (M6): run at least 25 of them end to end.
+- Use the intents for your eval script (M6): run at least 25 of them end to end. This repo runs all 40 via `python eval/run_intents.py`.
 
 ## Run the API
 
@@ -27,8 +27,14 @@ python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Run the tests from the project root:
+Run the tests and the M6 intent eval from the project root:
 
 ```bash
-pytest
+python -m pytest -q
+python eval/run_intents.py
 ```
+
+`pytest` checks dataset integrity, search/menus, carts, confirmation ids, order lifecycle, session
+constraints, injection and closed-restaurant guardrails, plus all 40 intents. `eval/run_intents.py`
+drives the 40 sample intents end to end through the MCP tools with a scripted user, checks every
+`expect` field, and writes the summary to `eval/results/latest.md` (40/40 success, 0 violations).

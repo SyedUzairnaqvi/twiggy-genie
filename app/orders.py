@@ -54,6 +54,8 @@ def place_order(
     customer_name: str | None = None,
     address: str | None = None,
     payment_method: str = "cod",
+    address_lat: float | None = None,
+    address_lng: float | None = None,
 ) -> dict[str, Any]:
     if not confirmation_id or not isinstance(confirmation_id, str) or not confirmation_id.strip():
         return {"error": "A confirmation_id from preview_order is required"}
@@ -84,9 +86,11 @@ def place_order(
 
     subtotal = cart_summary["subtotal"]
     total = round(subtotal, 2)
+    if total != record["total"]:
+        return {"error": "Cart changed since preview_order"}
     eta_minutes = max(
         DISHES[line["dish_id"]]["prep_minutes"] for line in cart_summary["lines"]
-    ) + estimate_travel_minutes(restaurant)
+    ) + estimate_travel_minutes(restaurant, address_lat, address_lng)
 
     order_id = str(uuid4())
     while order_id in ORDERS or order_id in RESTAURANTS or order_id in DISHES:
