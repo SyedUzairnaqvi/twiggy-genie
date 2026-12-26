@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -10,6 +11,10 @@ from app.data import DISHES, RESTAURANTS
 ORDERS: dict[str, dict[str, Any]] = {}
 
 
+def _sim_speed() -> float:
+    return max(1.0, float(os.environ.get("SIM_SPEED", "1")))
+
+
 def reset_orders() -> None:
     ORDERS.clear()
 
@@ -18,20 +23,25 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _elapsed_minutes(order: dict[str, Any], current_time: datetime) -> float:
+    return (current_time - order["placed_at"]).total_seconds() / 60 * _sim_speed()
+
+
 def _status_at(order: dict[str, Any], current_time: datetime) -> str:
-    elapsed = current_time - order["placed_at"]
-    if elapsed < timedelta(minutes=2):
+    elapsed = _elapsed_minutes(order, current_time)
+    if elapsed < 2:
         return "placed"
-    if elapsed < timedelta(minutes=10):
+    if elapsed < 10:
         return "preparing"
-    if elapsed < timedelta(minutes=25):
+    if elapsed < 25:
         return "out_for_delivery"
     return "delivered"
 
 
 def _timeline(order: dict[str, Any], current_time: datetime) -> list[dict[str, str]]:
     placed_at = order["placed_at"]
-    elapsed = current_time - placed_at
+    elapsed = _elapsed_minutes(order, current_time)
+    speed = _sim_speed()
     milestones = (
         ("placed", 0),
         ("preparing", 2),
@@ -41,10 +51,12 @@ def _timeline(order: dict[str, Any], current_time: datetime) -> list[dict[str, s
     return [
         {
             "status": status,
-            "at": (placed_at + timedelta(minutes=minutes)).isoformat(),
+            "at": (
+                placed_at + timedelta(seconds=minutes * 60 / speed)
+            ).isoformat(),
         }
         for status, minutes in milestones
-        if elapsed >= timedelta(minutes=minutes)
+        if elapsed >= minutes
     ]
 
 

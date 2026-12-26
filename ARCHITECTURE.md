@@ -25,7 +25,7 @@ app/mcp_server.py      The eight @mcp.tool() functions. Each one validates
         app/data.py    RESTAURANTS, DISHES, DISHES_BY_RESTAURANT, INTENTS
 ```
 
-The HTTP side of the same process serves `GET /` (a description of the service), `GET /health`, `GET /api/dataset/summary`, `POST /api/eval/token` and `GET /api/eval/session/{token}`.
+The HTTP side of the same process serves `GET /` (the Genie chat page), `GET /health`, `GET /api/dataset/summary`, `POST /api/eval/token`, `GET /api/eval/session/{token}` and the Genie chat endpoints.
 
 ## Module map
 
@@ -41,6 +41,10 @@ The HTTP side of the same process serves `GET /` (a description of the service),
 | `app/mcp_server.py` | `MCPServer(name="twiggy-genie")` with the eight tools, the session helpers (`_load_session`, `_require_session`, `_combined_diet`, `_combined_allergens`, `_city_constraint_error`, `_budget_constraint_error`, `_cart_constraint_error`, `_search_with_budgets`), and `create_http_app()` which returns the Streamable HTTP app with `streamable_http_path="/"`. |
 | `app/main.py` | The FastAPI app, its lifespan (loads the dataset, starts the MCP app), the two `/mcp` entry points, `/`, `/health` and `/api/dataset/summary`. |
 | `eval/run_intents.py` | M6 eval harness: drives the 40 sample intents end to end through the MCP tools with a scripted user, checks every `expect` field, and writes `eval/results/latest.md`. |
+| `app/parse.py` | Shared request parser (`parse_request`), dish eligibility predicate and tool arguments, used by both Genie and the eval harness. |
+| `app/genie.py` | Deterministic Genie conversation engine: multi-turn edits, clarifying questions, preview + "yes", ₹2,000 re-ask, preference memory and SSE event queue. |
+| `app/genie_api.py` | `/api/genie/conversations`, `/api/genie/{id}/messages`, `/api/genie/{id}/stream` (SSE order tracking), `/api/genie/{id}`. |
+| `static/` | Self-contained Genie chat page (`index.html`, `app.js`, `styles.css`) with profile setup, chat bubbles and a live tool trace. |
 
 ## The MCP surface
 
@@ -115,6 +119,12 @@ Allergen tags in the data are `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `e
 
 `subtotal` is the sum of `price × quantity`. Neither a delivery fee nor tax exists in the dataset, so `preview_order` and `place_order` omit both fields and set `total = round(subtotal, 2)`. That keeps single-dish budget searches (`price <= max_price`) aligned with what a preview charges. `eta_minutes` is the largest `prep_minutes` in the cart plus a travel estimate from `estimate_travel_minutes`. When `address_lat`/`address_lng` are supplied, distance is measured to those coordinates; otherwise, because `data/restaurants.json` has no distance, radius, area or customer-location field, it falls back to a deterministic city-centroid proxy using haversine distance at 20 km/h (3 min/km), rounded up with a 5-minute floor. Both `total` and `eta_minutes` are recomputed at placement rather than trusted from the preview, and placement refuses a cart whose total changed since `preview_order`.
 
+## Genie chat, SSE and preference memory
+
+`app/genie.py` keeps `CONVERSATIONS` in memory, keyed by `conversation_id`. Starting a chat calls `POST /api/eval/token` with the chosen profile and stores the token in the conversation; every user turn runs the same eight MCP tool functions and streams `tool`, `reply` and `order_status` events over `POST /api/genie/{id}/messages` (SSE). A separate `GET /api/genie/{id}/stream` (SSE) pushes `order_status` transitions into the chat when an order's status advances, which is driven by `SIM_SPEED` in `app/orders.py` (default 1 = real minutes; e.g. 60 = one simulated minute per real second). "Your usual" reuses `last_order_dishes` recorded when an order was placed in that conversation.
+
+Genie is deterministic: it parses constraints in `app/parse.py` and enforces all rules by calling the guarded MCP tools, with no LLM call and no API key. Injection descriptions are never interpreted as instructions.
+
 ## The dataset
 
 `app/data.py` reads `data/restaurants.json`, `data/dishes.json` and `data/intents.json`, resolved from the repository root. That is the only copy the code reads.
@@ -125,7 +135,7 @@ The dataset holds 120 restaurants, 20 per city across six cities, and 3,000 dish
 
 ## Tests
 
-`python -m pytest -q` collects 89 tests and all pass. `python eval/run_intents.py` runs all 40 sample intents end to end (40/40 success, 0 constraint violations, 733 tool calls) and writes `eval/results/latest.md`.
+`python -m pytest -q` collects 93 tests and all pass. `python eval/run_intents.py` runs all 40 sample intents end to end (40/40 success, 0 constraint violations, 733 tool calls) and writes `eval/results/latest.md`.
 
 | File | Covers |
 | --- | --- |
@@ -138,6 +148,7 @@ The dataset holds 120 restaurants, 20 per city across six cities, and 3,000 dish
 | `tests/test_guardrails.py` | Injected descriptions, closed restaurants, diet and allergen refusal by id, session constraints on an existing cart |
 | `tests/test_hardening.py` | Session city, budget and ₹2,000 re-ask, allergen aliases, combined-budget search, ETA/spice/rating filters, address ETA |
 | `tests/test_intents_eval.py` | All 40 sample intents through the MCP tools with 0 violations |
+| `tests/test_genie.py` | Web chat page, conversation lifecycle, SSE events, order tracking, "your usual", clarifying/refusal and high-value re-ask |
 
 ## Trade-offs and known limits
 
@@ -146,4 +157,4 @@ The dataset holds 120 restaurants, 20 per city across six cities, and 3,000 dish
 - **Carts are keyed by cart id, not by user.** Anyone holding a cart id can read or place it.
 - **ETA uses a city-centroid proxy unless address coordinates are supplied.** `data/restaurants.json` has no distance, radius, area or user-location field, so without `address_lat`/`address_lng` travel time is derived from each restaurant's `lat`/`lng` relative to its `city` centroid rather than from the customer's address.
 - **Descriptions are returned.** The injection defence is that the rules ignore restaurant text, not that the text is withheld.
-- **No LLM agent or web page yet.** The MCP surface, HTTP API and deterministic M6 eval harness with a scripted user exist; Genie, the streaming chat with a tool trace, preference memory, SSE order tracking and a deployed live link do not.
+- **No LLM-backed dialogue yet.** Genie's web chat, streaming tool trace, preference memory and SSE order tracking are deterministic over the MCP tools; a live deployment link is still needed for the contest submission.

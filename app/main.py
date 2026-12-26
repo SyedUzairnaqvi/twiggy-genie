@@ -1,13 +1,17 @@
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.types import Receive, Scope, Send
 
 from app.data import RESTAURANTS, load
 from app.eval import router as eval_router
+from app.genie_api import router as genie_router
 from app.mcp_server import create_http_app
 
 
@@ -52,6 +56,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(eval_router)
+app.include_router(genie_router)
 app.add_route(
     "/mcp",
     _MCPBarePath(),
@@ -71,12 +76,8 @@ def dataset_summary() -> dict[str, int | list[str]]:
     cities = sorted({restaurant["city"] for restaurant in RESTAURANTS.values()})
     return {**counts, "cities": cities}
 
-@app.get("/")
-def root():
-    return {
-        "service": "twiggy-genie",
-        "health": "/health",
-        "mcp": "/mcp",
-        "eval_token": "POST /api/eval/token",
-        "dataset": "/api/dataset/summary",
-    }
+app.mount(
+    "/",
+    StaticFiles(directory=Path(__file__).resolve().parent.parent / "static", html=True),
+    name="static",
+)

@@ -25,6 +25,8 @@ Install the dependencies and start the development server:
 ```bash
 python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
+# open http://localhost:8000 for the Genie web chat
+# SIM_SPEED=60 uvicorn app.main:app --reload  ->  accelerated order-status updates in chat
 ```
 
 Run the tests and the M6 intent eval from the project root:

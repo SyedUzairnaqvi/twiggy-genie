@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie — order food by chat</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">✦</span>
+      <div>
+        <h1>Twiggy Genie</h1>
+        <p>Order food by chat — diet, allergy and budget rules enforced in code.</p>
+      </div>
+    </div>
+    <nav class="topnav">
+      <a href="/mcp">MCP /mcp</a>
+      <a href="/health">Health</a>
+      <a href="/api/dataset/summary">Dataset</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <aside class="panel profile-panel">
+      <h2>Your profile</h2>
+      <form id="profile-form">
+        <label for="city">City</label>
+        <select id="city">
+          <option>Bengaluru</option>
+          <option>Mumbai</option>
+          <option>Delhi</option>
+          <option>Hyderabad</option>
+          <option>Chennai</option>
+          <option>Pune</option>
+        </select>
+
+        <label for="diet">Diet</label>
+        <select id="diet">
+          <option value="veg">Veg</option>
+          <option value="jain">Jain</option>
+          <option value="eggetarian">Eggetarian</option>
+          <option value="nonveg">Non-veg</option>
+        </select>
+
+        <fieldset>
+          <legend>Allergens to exclude</legend>
+          <div class="allergens" id="allergens">
+            <label><input type="checkbox" value="dairy"> dairy</label>
+            <label><input type="checkbox" value="gluten"> gluten</label>
+            <label><input type="checkbox" value="soy"> soy</label>
+            <label><input type="checkbox" value="peanut"> peanut</label>
+            <label><input type="checkbox" value="tree_nut"> tree nut</label>
+            <label><input type="checkbox" value="egg"> egg</label>
+            <label><input type="checkbox" value="shellfish"> shellfish</label>
+          </div>
+        </fieldset>
+
+        <label for="budget">Budget (₹, optional)</label>
+        <input id="budget" type="number" min="1" step="10" placeholder="e.g. 500">
+
+        <button type="submit" id="start-btn">Start chatting</button>
+      </form>
+      <p class="hint" id="session-hint">Pick a profile to create your eval session and token.</p>
+    </aside>
+
+    <section class="chat-column">
+      <div class="status-strip" id="status-strip" hidden></div>
+      <div class="chat" id="chat" aria-live="polite"></div>
+      <div class="suggestions" id="suggestions">
+        <button type="button" data-prompt="something nice">something nice</button>
+        <button type="button" data-prompt="order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian">spicy under ₹300 in 30 min</button>
+        <button type="button" data-prompt="make it two">make it two</button>
+        <button type="button" data-prompt="yes">yes</button>
+        <button type="button" data-prompt="what's the status of my order?">order status</button>
+        <button type="button" data-prompt="order my usual">your usual</button>
+      </div>
+      <form class="composer" id="composer">
+        <input id="message" autocomplete="off" placeholder="Ask Genie for food…" disabled>
+        <button type="submit" id="send-btn" disabled>Send</button>
+      </form>
+    </section>
+
+    <aside class="panel trace-panel">
+      <div class="trace-head">
+        <h2>Tool trace</h2>
+        <button type="button" id="clear-trace">Clear</button>
+      </div>
+      <div id="trace" class="trace"></div>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

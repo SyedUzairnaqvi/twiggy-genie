@@ -1,6 +1,6 @@
 # Twiggy Genie intent eval
 
-Generated: 2026-12-26T15:47:21.519099+00:00
+Generated: 2026-12-26T16:01:49.857072+00:00
 
 | Metric | Value |
 | --- | --- |
@@ -9,7 +9,7 @@ Generated: 2026-12-26T15:47:21.519099+00:00
 | Constraint violations | 0 |
 | Orders placed | 26 |
 | Tool calls | 733 |
-| Tool latency avg / p50 / p95 (ms) | 6.11 / 5.74 / 9.24 |
+| Tool latency avg / p50 / p95 (ms) | 7.77 / 7.1 / 12.7 |
 
 | Intent | Request | Success | Tool calls | Violations |
 | --- | --- | --- | --- | --- |

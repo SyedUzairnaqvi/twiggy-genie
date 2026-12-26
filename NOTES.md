@@ -2,6 +2,13 @@
 
 This log records the reasoning behind each build step; newest entry appears first.
 
+## Build deterministic Genie web chat with SSE trace and tracking - 2026-12-26
+- Built: Added `app/parse.py`, `app/genie.py` (`create_conversation`, `handle_message`, `_start_tracker`), `app/genie_api.py`, `static/index.html`, `static/app.js`, `static/styles.css`, `SIM_SPEED` in `app/orders.py`, `Procfile`, `runtime.txt`, `DEPLOY.md`, and `tests/test_genie.py`.
+- Why this way: Drove the deterministic chat through the same eight MCP tool functions and streamed `tool`/`reply`/`order_status` SSE events; rejected calling an LLM API because no key is available and prompt-only guardrails would violate the brief's code-enforcement rule.
+- Would break if: Removing `create_conversation` or the eval token in conversation state lets chat mutate carts without diet, allergen, city, budget, or confirmation guards, or removes the live order-status pushes.
+- Data fact: `D0001` at `R001` is "Mysore Masala Dosa" at ₹343; `SIM_SPEED=60` advances the 2/10/25-minute status milestones every 2/10/25 real seconds.
+- Interview question: Why make Genie deterministic instead of prompt-driven? Answer: Every tool call is still validated by the server-side MCP guardrails, so there is no prompt-injection path to an unsafe order.<br>The visible tool trace and 40/40 intent eval stay reproducible without an API key or network access.
+
 ## Enforce session guardrails and add the M6 intent eval - 2026-12-26
 - Built: Added `app/geo.py` (`haversine_km`, `estimate_travel_minutes`), canonical allergen aliases in `app/tools.py` (`normalise_allergen`), ETA/spice/rating/veg_only filters and combined budget filtering in `app/tools.py`/`app/mcp_server.py`, session city, budget and ₹2,000 re-ask checks in `app/mcp_server.py`, cart-changed-since-preview checks in `app/orders.py`, `eval/run_intents.py` with `eval/results/latest.md`, and tests in `tests/test_hardening.py` and `tests/test_intents_eval.py`.
 - Why this way: Applied the tighter price-band and rupee caps in one search before the 5-dish summary cap; rejected intersecting capped `matching_dishes` lists because that silently dropped eligible dishes (R001 with budget 400 and max_price 300 returned 2 of 15 eligible dishes).

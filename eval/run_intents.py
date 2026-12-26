@@ -8,7 +8,6 @@ of the real eight MCP tools, with all guardrails enforced by server code.
 import argparse
 import asyncio
 import json
-import re
 import statistics
 import sys
 import time
@@ -26,7 +25,7 @@ from app import mcp_server as mcp_tools
 from app import orders as order_tools
 from app.data import DISHES, INTENTS
 from app.eval import EvalSessionRequest
-from app.geo import estimate_travel_minutes
+from app.parse import dish_eligible, parse_request, search_arguments
 from app.tools import _has_allergen, _matches_diet, normalise_allergen
 
 
@@ -61,85 +60,6 @@ class IntentRunner:
             return structured["result"]
         return structured
 
-    def parse(self, intent: dict[str, Any]) -> dict[str, Any]:
-        text = intent["text"].casefold()
-        profile = intent["profile"]
-        parsed: dict[str, Any] = {
-            "city": profile.get("city"),
-            "diet": profile.get("diet"),
-            "allergens": list(profile.get("allergens", [])),
-            "budget": profile.get("budget"),
-            "max_total": None,
-            "max_eta_minutes": None,
-            "min_spice": None,
-            "max_spice": None,
-            "cuisine": None,
-            "named_dish": None,
-            "named_restaurant": None,
-            "quantity": 1,
-            "clarifying": text in {"something nice", "make it two"},
-        }
-
-        budget_match = re.search(r"\b(?:under|below|within)\s+(\d+)\b", text)
-        if budget_match:
-            parsed["max_total"] = float(budget_match.group(1))
-            if parsed["budget"] is None:
-                parsed["budget"] = parsed["max_total"]
-        eta_match = re.search(
-            r"\b(?:arrives? in|within)\s+(\d+)\s+minutes?\b", text
-        )
-        if eta_match:
-            parsed["max_eta_minutes"] = float(eta_match.group(1))
-        if "spicy" in text:
-            parsed["min_spice"] = 4
-        if "light" in text:
-            parsed["max_spice"] = 2
-        if "chinese" in text:
-            parsed["cuisine"] = "Chinese"
-        elif "dessert" in text:
-            parsed["cuisine"] = "Desserts"
-        for dish_name in (
-            "prawn curry",
-            "chicken biryani",
-            "paneer biryani",
-            "egg fried rice",
-        ):
-            if dish_name in text:
-                parsed["named_dish"] = dish_name
-                break
-        restaurant_match = re.search(r"\border from ([a-z0-9 ]+?)(?:,|\.|$)", text)
-        if restaurant_match:
-            parsed["named_restaurant"] = restaurant_match.group(1).strip()
-        quantity_match = re.search(r"\b(\d{1,3})\s+paneer\b", text)
-        if quantity_match:
-            parsed["quantity"] = int(quantity_match.group(1))
-        elif "for two" in text:
-            parsed["quantity"] = 2
-        return parsed
-
-    def _dish_eligible(
-        self, dish: dict[str, Any], parsed: dict[str, Any], restaurant: dict[str, Any]
-    ) -> bool:
-        diet = parsed["diet"]
-        if not _matches_diet(dish, diet):
-            return False
-        allergens = [normalise_allergen(a) for a in parsed["allergens"]]
-        if _has_allergen(dish, allergens):
-            return False
-        max_total = parsed["max_total"]
-        if max_total is not None and dish["price"] * parsed["quantity"] > max_total:
-            return False
-        if parsed["min_spice"] is not None and dish["spice_level"] < parsed["min_spice"]:
-            return False
-        if parsed["max_spice"] is not None and dish["spice_level"] > parsed["max_spice"]:
-            return False
-        max_eta = parsed["max_eta_minutes"]
-        if max_eta is not None:
-            eta = dish["prep_minutes"] + estimate_travel_minutes(restaurant)
-            if eta > max_eta:
-                return False
-        return True
-
     def _choose_dish(
         self,
         results: list[dict[str, Any]],
@@ -153,7 +73,7 @@ class IntentRunner:
             if "error" in menu:
                 continue
             for dish in menu["dishes"]:
-                if not self._dish_eligible(dish, parsed, result):
+                if not dish_eligible(dish, parsed, result):
                     continue
                 exact = named is None or named in dish["name"].casefold()
                 if exact or allow_substitute:
@@ -177,7 +97,7 @@ class IntentRunner:
     def run(self, intent: dict[str, Any]) -> dict[str, Any]:
         self.reset_state()
         expect = intent["expect"]
-        parsed = self.parse(intent)
+        parsed = parse_request(intent["text"], intent["profile"])
         text = intent["text"].casefold()
         token = eval_tools.create_eval_token(
             EvalSessionRequest(
@@ -198,15 +118,7 @@ class IntentRunner:
             "named_dish_ordered": False,
             "used_dishes": [],
         }
-        search_args: dict[str, Any] = {"token": token}
-        for key in ("city", "diet", "allergens", "cuisine", "max_total",
-                    "max_eta_minutes", "min_spice", "max_spice"):
-            if parsed[key] is not None:
-                value = parsed[key]
-                if key == "max_total":
-                    search_args["max_price"] = value
-                else:
-                    search_args[key] = value
+        search_args = search_arguments(parsed, token)
 
         if parsed["clarifying"]:
             actions["clarifying"] = True
